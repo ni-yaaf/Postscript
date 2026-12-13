@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -64,6 +64,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
   const [unpublishing, setUnpublishing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
 
   const { newerLetter, earlierLetter, parentReplyLetter } = useMemo(() => {
     if (!letter || allLetters.length === 0) {
@@ -119,6 +120,41 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
     };
   }, [letter, opened]);
 
+  useEffect(() => {
+    if (!opened) return;
+    let rafId = 0;
+    const updateProgress = () => {
+      rafId = 0;
+      const el = progressBarRef.current;
+      if (!el) return;
+      const doc = document.documentElement;
+      const maxScroll = doc.scrollHeight - window.innerHeight;
+      if (maxScroll <= 120) {
+        el.style.opacity = '0';
+        el.style.transform = 'scaleX(0)';
+        return;
+      }
+      const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+      el.style.opacity = '1';
+      el.style.transform = `scaleX(${ratio})`;
+    };
+
+    const onScroll = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(updateProgress);
+      }
+    };
+
+    updateProgress();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [opened, letter?.slug]);
+
   if (!letter) {
     return (
       <div className="mx-auto max-w-2xl px-5 py-20 text-center">
@@ -169,6 +205,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
       <EnvelopeCover
         recipientLabel={displayRecipient}
         authorLabel={displayAuthor}
+        tone={isFromNeonate ? 'neonate' : 'unc'}
         title={letter.title}
         publishedAt={letter.publishedAt}
         redditPostTitle={letter.redditPost.title}
@@ -279,6 +316,17 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-16">
+      {/* Whisper-thin reading progress hairline */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 h-[2px]"
+      >
+        <div
+          ref={progressBarRef}
+          className="h-full w-full origin-left bg-[var(--ps-accent)] opacity-0 transition-opacity duration-200"
+        />
+      </div>
+
       <article className="stationery-sheet animate-letter-unfold mx-auto max-w-2xl rounded-xl px-6 py-10 sm:px-12 sm:py-14">
         <header>
           <div className="flex items-start justify-between gap-4">
@@ -287,11 +335,27 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
                 For {displayRecipient},
               </p>
               <p className="mt-0.5 text-xs tracking-[0.04em] text-[var(--ps-sheet-muted)]">
-                {formatReadableDate(letter.publishedAt)}
-                {displayAuthor ? ` · From ${displayAuthor}` : ''}
+                <span>{formatReadableDate(letter.publishedAt)}</span>
+                {displayAuthor && (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span
+                      className={`font-medium ${
+                        isFromNeonate
+                          ? 'text-[var(--ps-sheet-olive)]'
+                          : 'text-[var(--ps-sheet-accent)]'
+                      }`}
+                    >
+                      From {displayAuthor}
+                    </span>
+                  </>
+                )}
               </p>
             </div>
-            <PostmarkStamp dateText={letter.publishedAt} />
+            <PostmarkStamp
+              dateText={letter.publishedAt}
+              tone={isFromNeonate ? 'neonate' : 'unc'}
+            />
           </div>
 
           <h1 className="mt-5 font-serif-editorial text-4xl font-medium leading-[1.15] tracking-tight text-[var(--ps-sheet-ink)] sm:text-5xl [text-wrap:balance]">
@@ -430,21 +494,36 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
         <footer className="mt-14 border-t border-[var(--ps-sheet-border)] pt-8">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <WaxSealMark className="text-[var(--ps-seal)]" />
+              <WaxSealMark
+                className={
+                  isFromNeonate
+                    ? 'text-[var(--ps-sheet-olive)]'
+                    : 'text-[var(--ps-sheet-seal)]'
+                }
+              />
               <div>
                 <p className="font-handwritten text-2xl text-[var(--ps-sheet-ink-2)]">
                   End of letter.
                 </p>
                 {displayAuthor && (
                   <p className="text-xs text-[var(--ps-sheet-muted)]">
-                    Written by {displayAuthor}
+                    Written by{' '}
+                    <span
+                      className={`font-medium ${
+                        isFromNeonate
+                          ? 'text-[var(--ps-sheet-olive)]'
+                          : 'text-[var(--ps-sheet-accent)]'
+                      }`}
+                    >
+                      {displayAuthor}
+                    </span>
                   </p>
                 )}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <BotanicalSprig className="mr-1 hidden h-9 w-9 text-[var(--ps-olive)] opacity-75 sm:block" />
+              <BotanicalSprig className="mr-1 hidden h-9 w-9 text-[var(--ps-sheet-olive)] opacity-75 sm:block" />
 
               <button
                 type="button"

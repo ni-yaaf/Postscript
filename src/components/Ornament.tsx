@@ -128,8 +128,9 @@ export const BotanicalSprig: React.FC<{ className?: string }> = ({
 
 export const PostmarkStamp: React.FC<{
   dateText: string;
+  tone?: 'unc' | 'neonate';
   className?: string;
-}> = ({ dateText, className = '' }) => {
+}> = ({ dateText, tone = 'unc', className = '' }) => {
   const shortDate = (() => {
     const parsed = new Date(dateText);
     if (Number.isNaN(parsed.getTime())) return 'KEPT';
@@ -137,6 +138,11 @@ export const PostmarkStamp: React.FC<{
       .toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
       .toUpperCase();
   })();
+
+  const stampColorClass =
+    tone === 'neonate'
+      ? 'text-[var(--ps-sheet-olive)]'
+      : 'text-[var(--ps-sheet-accent)]';
 
   return (
     <div
@@ -149,7 +155,7 @@ export const PostmarkStamp: React.FC<{
         height="46"
         viewBox="0 0 52 52"
         fill="none"
-        className="text-[var(--ps-sheet-muted)] opacity-75"
+        className="text-[var(--ps-sheet-muted)] opacity-80"
       >
         <circle
           cx="26"
@@ -186,7 +192,9 @@ export const PostmarkStamp: React.FC<{
       </svg>
 
       {/* Tiny botanical postage stamp */}
-      <div className="flex h-12 w-10 flex-col items-center justify-center rounded-[2px] border border-dashed border-[var(--ps-sheet-border)] bg-[var(--ps-sheet-slip)]/70 p-1 text-[var(--ps-olive)]">
+      <div
+        className={`flex h-12 w-10 flex-col items-center justify-center rounded-[2px] border border-dashed border-[var(--ps-sheet-border)] bg-[var(--ps-sheet-slip)]/70 p-1 ${stampColorClass}`}
+      >
         <svg width="20" height="22" viewBox="0 0 20 22" fill="none">
           <path
             d="M10 19V5M10 13C7.5 13 5.8 11.2 5.5 8.5C8 8.5 9.6 10.2 10 13ZM10 10.5C12.5 10.5 14.2 8.7 14.5 6C12 6 10.4 7.7 10 10.5Z"

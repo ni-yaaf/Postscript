@@ -5,6 +5,7 @@ import { formatReadableDate } from '../utils/text';
 interface EnvelopeCoverProps {
   recipientLabel: string;
   authorLabel?: string;
+  tone?: 'unc' | 'neonate';
   title: string;
   publishedAt: string;
   redditPostTitle?: string;
@@ -14,6 +15,7 @@ interface EnvelopeCoverProps {
 export const EnvelopeCover: React.FC<EnvelopeCoverProps> = ({
   recipientLabel,
   authorLabel,
+  tone = 'unc',
   title,
   publishedAt,
   redditPostTitle,
@@ -21,14 +23,10 @@ export const EnvelopeCover: React.FC<EnvelopeCoverProps> = ({
 }) => {
   return (
     <div className="mx-auto max-w-xl px-4 py-12 sm:py-20">
-      <div className="envelope-card relative overflow-hidden rounded-xl px-7 py-10 sm:px-12 sm:py-14">
-        {/* Subtle envelope flap fold lines */}
+      <div className="envelope-card animate-letter-unfold relative overflow-hidden rounded-xl px-7 py-10 sm:px-12 sm:py-14">
+        {/* Subtle envelope flap fold with crease shading */}
         <div
-          className="pointer-events-none absolute inset-x-0 top-0 h-20 border-b border-[var(--ps-sheet-border)]/70 opacity-60"
-          style={{
-            clipPath: 'polygon(0 0, 100% 0, 50% 100%)',
-            backgroundColor: 'rgba(130, 100, 68, 0.045)',
-          }}
+          className="envelope-flap pointer-events-none absolute inset-x-0 top-0 h-20"
           aria-hidden="true"
         />
 
@@ -37,7 +35,7 @@ export const EnvelopeCover: React.FC<EnvelopeCoverProps> = ({
           <span className="font-handwritten text-xl text-[var(--ps-sheet-muted)]">
             {formatReadableDate(publishedAt)}
           </span>
-          <PostmarkStamp dateText={publishedAt} />
+          <PostmarkStamp dateText={publishedAt} tone={tone} />
         </div>
 
         {/* Addressed Envelope Center */}
@@ -49,7 +47,13 @@ export const EnvelopeCover: React.FC<EnvelopeCoverProps> = ({
             {title}
           </h1>
           {authorLabel && (
-            <p className="mt-2 font-handwritten text-xl text-[var(--ps-sheet-accent)]">
+            <p
+              className={`mt-2 font-handwritten text-xl ${
+                tone === 'neonate'
+                  ? 'text-[var(--ps-sheet-olive)]'
+                  : 'text-[var(--ps-sheet-accent)]'
+              }`}
+            >
               From {authorLabel}
             </p>
           )}
@@ -65,7 +69,7 @@ export const EnvelopeCover: React.FC<EnvelopeCoverProps> = ({
           <button
             type="button"
             onClick={onOpen}
-            className="group inline-flex min-h-[48px] items-center gap-3 rounded-full border border-[var(--ps-seal)]/45 bg-[var(--ps-seal)]/10 px-6 py-2.5 text-sm font-medium text-[var(--ps-seal)] transition-all hover:border-[var(--ps-seal)] hover:bg-[var(--ps-seal)] hover:text-[#FAF4E9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ps-seal)]"
+            className="group inline-flex min-h-[48px] items-center gap-3 rounded-lg border border-[var(--ps-seal)]/45 bg-[var(--ps-seal)]/10 px-6 py-2.5 text-sm font-medium text-[var(--ps-seal)] transition-all hover:border-[var(--ps-seal)] hover:bg-[var(--ps-seal)] hover:text-[#FAF4E9] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ps-seal)]"
           >
             <WaxSealMark className="h-6 w-6 transition-transform duration-200 group-hover:scale-105" />
             <span>Open letter</span>

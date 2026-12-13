@@ -38,17 +38,13 @@ export const PasswordGate: React.FC<PasswordGateProps> = ({ onUnlock }) => {
         <div className="envelope-card animate-letter-unfold relative overflow-hidden rounded-xl px-7 py-10 sm:px-10 sm:py-12">
           {/* Subtle top envelope flap fold */}
           <div
-            className="pointer-events-none absolute inset-x-0 top-0 h-16 border-b border-[var(--ps-sheet-border)]/70 opacity-60"
-            style={{
-              clipPath: 'polygon(0 0, 100% 0, 50% 100%)',
-              backgroundColor: 'rgba(130, 100, 68, 0.045)',
-            }}
+            className="envelope-flap pointer-events-none absolute inset-x-0 top-0 h-16"
             aria-hidden="true"
           />
 
           <div className="relative text-center">
-            <div className="mx-auto mb-3 flex items-center justify-center gap-2 text-[var(--ps-olive)]">
-              <BotanicalSprig className="h-9 w-9 opacity-80" />
+            <div className="mx-auto mb-3 flex items-center justify-center gap-2 text-[var(--ps-sheet-olive)]">
+              <BotanicalSprig className="h-9 w-9 opacity-85" />
             </div>
 
             <p className="font-handwritten text-2xl text-[var(--ps-sheet-accent)]">

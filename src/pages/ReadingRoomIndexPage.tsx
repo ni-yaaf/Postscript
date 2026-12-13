@@ -131,7 +131,7 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
     );
   };
 
-  const formatAttribution = (letter: PublicLetter) => {
+  const getParticipants = (letter: PublicLetter) => {
     const isFromNeonate = letter.direction === 'from-neonate';
     const rawAuthor = (letter.authorLabel || '').trim();
     const rawRecipient = (letter.recipientLabel || '').trim();
@@ -145,7 +145,7 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
         ? 'Unc'
         : rawRecipient
       : rawRecipient || recipientLabel;
-    return `From ${author} · For ${recipient}`;
+    return { isFromNeonate, author, recipient };
   };
 
   return (
@@ -299,19 +299,23 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
           </p>
         </div>
       ) : showStandaloneSignInInvitation ? (
-        <div className="envelope-card animate-letter-unfold mx-auto max-w-xl rounded-xl px-7 py-11 text-center sm:px-12 sm:py-12">
-          <BotanicalSprig className="mx-auto mb-3 h-11 w-11 text-[var(--ps-olive)] opacity-80" />
-          <p className="font-handwritten text-2xl text-[var(--ps-sheet-accent)]">
+        <div className="envelope-card animate-letter-unfold relative mx-auto max-w-xl overflow-hidden rounded-xl px-7 py-11 text-center sm:px-12 sm:py-12">
+          <div
+            className="envelope-flap pointer-events-none absolute inset-x-0 top-0 h-16"
+            aria-hidden="true"
+          />
+          <BotanicalSprig className="relative mx-auto mb-3 h-11 w-11 text-[var(--ps-sheet-olive)] opacity-85" />
+          <p className="relative font-handwritten text-2xl text-[var(--ps-sheet-accent)]">
             Sealed for Unc &amp; {recipientLabel}
           </p>
-          <h2 className="mt-1 font-serif-editorial text-3xl font-medium text-[var(--ps-sheet-ink)] [text-wrap:balance]">
+          <h2 className="relative mt-1 font-serif-editorial text-3xl font-medium text-[var(--ps-sheet-ink)] [text-wrap:balance]">
             Your shared letters are waiting inside.
           </h2>
-          <p className="mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-[var(--ps-sheet-ink-2)]">
+          <p className="relative mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-[var(--ps-sheet-ink-2)]">
             Sign in with your approved Google account to open your private
             letters, read replies, and write back.
           </p>
-          <div className="mt-7 flex justify-center">
+          <div className="relative mt-7 flex justify-center">
             <button
               type="button"
               onClick={handleSignIn}
@@ -327,7 +331,7 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
         </div>
       ) : !featuredLetter ? (
         <div className="stationery-sheet rounded-xl p-10 text-center">
-          <BotanicalSprig className="mx-auto mb-3 h-12 w-12 text-[var(--ps-olive)] opacity-80" />
+          <BotanicalSprig className="mx-auto mb-3 h-12 w-12 text-[var(--ps-sheet-olive)] opacity-85" />
           <p className="font-serif-editorial text-2xl text-[var(--ps-sheet-ink)]">
             The reading room is quiet for now.
           </p>
@@ -342,6 +346,8 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
           {(() => {
             const letter = featuredLetter;
             const isUnread = !readSlugs.has(letter.slug);
+            const { isFromNeonate, author, recipient } =
+              getParticipants(letter);
             const canEditCloud = Boolean(
               letter.source === 'cloud' &&
                 letter.id &&
@@ -350,7 +356,11 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
             );
 
             return (
-              <article className="stationery-sheet rounded-xl px-6 py-8 transition-transform duration-200 hover:-translate-y-0.5 sm:px-10 sm:py-9">
+              <article
+                className={`stationery-sheet ${
+                  earlierLetters.length > 0 ? 'stationery-sheet-stacked' : ''
+                } rounded-xl px-6 py-8 hover:-translate-y-0.5 sm:px-10 sm:py-9`}
+              >
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ps-sheet-muted)] tabular-nums">
@@ -360,7 +370,17 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                           : 'Correspondence'}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span>{formatAttribution(letter)}</span>
+                      <span
+                        className={`font-medium ${
+                          isFromNeonate
+                            ? 'text-[var(--ps-sheet-olive)]'
+                            : 'text-[var(--ps-sheet-accent)]'
+                        }`}
+                      >
+                        From {author}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>For {recipient}</span>
                       <span aria-hidden="true">·</span>
                       <span>{formatReadableDate(letter.publishedAt)}</span>
                       <span aria-hidden="true">·</span>
@@ -368,7 +388,7 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                       {isUnread && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-medium text-[var(--ps-seal)]">
+                          <span className="font-medium text-[var(--ps-sheet-seal)]">
                             Unread
                           </span>
                         </>
@@ -399,6 +419,7 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
 
                   <PostmarkStamp
                     dateText={letter.publishedAt}
+                    tone={isFromNeonate ? 'neonate' : 'unc'}
                     className="hidden sm:inline-flex shrink-0"
                   />
                 </div>
@@ -458,6 +479,8 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
               <div className="space-y-4">
                 {earlierLetters.map((letter) => {
                   const isUnread = !readSlugs.has(letter.slug);
+                  const { isFromNeonate, author, recipient } =
+                    getParticipants(letter);
                   const canEditCloud = Boolean(
                     letter.source === 'cloud' &&
                       letter.id &&
@@ -472,7 +495,17 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ps-text-muted)] tabular-nums">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span>{formatAttribution(letter)}</span>
+                          <span
+                            className={`font-medium ${
+                              isFromNeonate
+                                ? 'text-[var(--ps-olive)]'
+                                : 'text-[var(--ps-accent)]'
+                            }`}
+                          >
+                            From {author}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>For {recipient}</span>
                           <span aria-hidden="true">·</span>
                           <span>{formatReadableDate(letter.publishedAt)}</span>
                           <span aria-hidden="true">·</span>

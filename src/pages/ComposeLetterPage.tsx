@@ -204,9 +204,21 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
     }
   }, [authorLabel, isAdmin]);
 
-  const handleToggleDirection = () => {
+  useEffect(() => {
+    if (!distractionFree) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDistractionFree(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [distractionFree]);
+
+  const handleSelectDirection = (nextDirection: LetterDirection) => {
+    if (nextDirection === direction) return;
     setDirectionManuallySet(true);
-    if (direction === 'from-neonate') {
+    if (nextDirection === 'to-neonate') {
       setDirection('to-neonate');
       setAuthorLabel('Unc');
       setRecipientLabel(settings.recipientLabel || 'Neonate');
@@ -459,9 +471,10 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
                 type="button"
                 onClick={() => setDistractionFree(false)}
                 className="flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] px-3 py-1.5 text-xs font-medium text-[var(--ps-text-secondary)] hover:text-[var(--ps-text)]"
+                title="Exit focus mode (Esc)"
               >
                 <Minimize2 className="h-3.5 w-3.5" />
-                <span>Exit Focus</span>
+                <span>Exit Focus (Esc)</span>
               </button>
             </div>
           </div>
@@ -572,7 +585,11 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
                   : 'Unc')}
             </p>
           </div>
-          <PostmarkStamp dateText={todayIso} className="hidden sm:inline-flex" />
+          <PostmarkStamp
+            dateText={todayIso}
+            tone={direction === 'from-neonate' ? 'neonate' : 'unc'}
+            className="hidden sm:inline-flex"
+          />
         </div>
 
         {/* Quiet sender & recipient signature bar */}
@@ -615,15 +632,44 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleToggleDirection}
-            className="text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline whitespace-nowrap shrink-0"
+          <div
+            className="inline-flex rounded-lg border border-[var(--ps-sheet-border)] bg-[var(--ps-sheet-slip)]/75 p-0.5"
+            role="tablist"
+            aria-label="Correspondence direction"
           >
-            {direction === 'from-neonate'
-              ? `Switch to Unc → ${settings.recipientLabel || 'Neonate'}`
-              : `Switch to ${settings.recipientLabel || 'Neonate'} → Unc`}
-          </button>
+            {(
+              [
+                {
+                  id: 'to-neonate' as const,
+                  label: `Unc → ${settings.recipientLabel || 'Neonate'}`,
+                },
+                {
+                  id: 'from-neonate' as const,
+                  label: `${settings.recipientLabel || 'Neonate'} → Unc`,
+                },
+              ]
+            ).map((opt) => {
+              const active = direction === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleSelectDirection(opt.id)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? opt.id === 'from-neonate'
+                        ? 'bg-[var(--ps-sheet-bg)] text-[var(--ps-sheet-olive)] shadow-sm'
+                        : 'bg-[var(--ps-sheet-bg)] text-[var(--ps-sheet-accent)] shadow-sm'
+                      : 'text-[var(--ps-sheet-muted)] hover:text-[var(--ps-sheet-ink)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="mt-6">
@@ -673,7 +719,7 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-[var(--ps-sheet-border)] pt-6">
           <div className="flex items-center gap-3 text-xs text-[var(--ps-sheet-muted)] tabular-nums">
-            <BotanicalSprig className="h-7 w-7 text-[var(--ps-olive)] opacity-75" />
+            <BotanicalSprig className="h-7 w-7 text-[var(--ps-sheet-olive)] opacity-80" />
             <span>
               {words.toLocaleString()} {words === 1 ? 'word' : 'words'} · ~
               {readingMins} min read
