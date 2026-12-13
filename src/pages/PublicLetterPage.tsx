@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -7,7 +9,9 @@ import {
   Edit3,
   ExternalLink,
   Feather,
+  Flame,
   Share2,
+  Sun,
   Trash2,
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
@@ -29,14 +33,18 @@ import { formatReadableDate } from '../utils/text';
 
 interface PublicLetterPageProps {
   letter: PublicLetter | undefined;
+  allLetters?: PublicLetter[];
   settings: AppSettings;
+  onTogglePaperStyle?: () => void;
   onNavigate: (route: AppRoute) => void;
   onToast: (text: string, tone?: 'neutral' | 'success' | 'error') => void;
 }
 
 export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
   letter,
+  allLetters = [],
   settings,
+  onTogglePaperStyle,
   onNavigate,
   onToast,
 }) => {
@@ -56,6 +64,44 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
   const [unpublishing, setUnpublishing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  const { newerLetter, earlierLetter, parentReplyLetter } = useMemo(() => {
+    if (!letter || allLetters.length === 0) {
+      return {
+        newerLetter: undefined,
+        earlierLetter: undefined,
+        parentReplyLetter: undefined,
+      };
+    }
+
+    const idx = allLetters.findIndex((item) => item.slug === letter.slug);
+    const newer = idx > 0 ? allLetters[idx - 1] : undefined;
+    const earlier =
+      idx >= 0 && idx < allLetters.length - 1 ? allLetters[idx + 1] : undefined;
+
+    const meta = (letter.redditPost.subreddit || '').trim();
+    let parent: PublicLetter | undefined;
+    if (meta.startsWith('letter:')) {
+      const targetSlug = meta.slice('letter:'.length).trim();
+      parent = allLetters.find(
+        (item) => item.slug === targetSlug && item.slug !== letter.slug
+      );
+    }
+    if (!parent && letter.redditPost.title.trim()) {
+      const needle = letter.redditPost.title.trim().toLowerCase();
+      parent = allLetters.find(
+        (item) =>
+          item.slug !== letter.slug &&
+          item.title.trim().toLowerCase() === needle
+      );
+    }
+
+    return {
+      newerLetter: newer,
+      earlierLetter: earlier,
+      parentReplyLetter: parent,
+    };
+  }, [letter, allLetters]);
 
   useEffect(() => {
     if (!letter) return;
@@ -94,17 +140,19 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
     );
   }
 
-  const displayRecipient =
-    letter.recipientLabel ||
-    (letter.direction === 'from-neonate'
-      ? 'You'
-      : settings.recipientLabel || 'Neonate');
-  const displayAuthor =
-    letter.direction === 'from-neonate'
-      ? letter.authorLabel || 'Neonate'
-      : letter.authorLabel && letter.authorLabel !== 'Postscript'
-        ? letter.authorLabel
-        : undefined;
+  const isFromNeonate = letter.direction === 'from-neonate';
+  const rawRecipient = (letter.recipientLabel || '').trim();
+  const rawAuthor = (letter.authorLabel || '').trim();
+  const displayRecipient = isFromNeonate
+    ? !rawRecipient || rawRecipient === 'You'
+      ? 'Unc'
+      : rawRecipient
+    : rawRecipient || settings.recipientLabel || 'Neonate';
+  const displayAuthor = isFromNeonate
+    ? rawAuthor || settings.recipientLabel || 'Neonate'
+    : !rawAuthor || rawAuthor === 'Postscript'
+      ? 'Unc'
+      : rawAuthor;
 
   const handleOpenEnvelope = () => {
     setOpened(true);
@@ -133,11 +181,30 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
   const safeHtml = sanitizeHtml(letter.contentHtml);
   const safeRedditUrl = sanitizeExternalUrl(letter.redditPost.url);
   const safeImageUrl = sanitizeExternalUrl(letter.redditPost.imageUrl);
-  const hasRedditRef = Boolean(
-    letter.redditPost.title ||
-      letter.redditPost.content ||
+  const rawSubreddit = (letter.redditPost.subreddit || '').trim();
+  const isInternalLetterRef = rawSubreddit.startsWith('letter:');
+  const cleanMetaParts = [
+    !isInternalLetterRef && rawSubreddit
+      ? safeRedditUrl.includes('reddit.com') || rawSubreddit.startsWith('r/')
+        ? rawSubreddit.startsWith('r/')
+          ? rawSubreddit
+          : `r/${rawSubreddit}`
+        : rawSubreddit
+      : '',
+    letter.redditPost.username && safeRedditUrl.includes('reddit.com')
+      ? `u/${letter.redditPost.username.replace(/^u\//i, '')}`
+      : letter.redditPost.username || '',
+    letter.redditPost.postDate || '',
+  ].filter(Boolean);
+
+  const hasExpandableDetails = Boolean(
+    letter.redditPost.content ||
       safeRedditUrl ||
-      letter.redditPost.subreddit
+      safeImageUrl ||
+      cleanMetaParts.length > 0
+  );
+  const hasReplyReference = Boolean(
+    letter.redditPost.title || parentReplyLetter || hasExpandableDetails
   );
 
   const isCloud = letter.source === 'cloud' && Boolean(letter.id);
@@ -211,7 +278,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
         : 'text-[21px]';
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-16">
+    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-16">
       <article className="stationery-sheet animate-letter-unfold mx-auto max-w-2xl rounded-xl px-6 py-10 sm:px-12 sm:py-14">
         <header>
           <div className="flex items-start justify-between gap-4">
@@ -240,78 +307,113 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
 
         <NotebookDivider variant="botanical" onPaper className="my-8" />
 
-        {/* Tucked-away folded reference note */}
-        {hasRedditRef && (
+        {/* Tucked-away reference note or direct reply link */}
+        {hasReplyReference && (
           <section className="mb-9 rounded-lg border border-[var(--ps-sheet-border)] bg-[var(--ps-sheet-slip)]/75 px-5 py-3.5">
-            <button
-              type="button"
-              onClick={() => setRedditExpanded((v) => !v)}
-              aria-expanded={redditExpanded}
-              className="flex w-full items-center justify-between gap-4 text-left"
-            >
-              <div className="min-w-0">
-                <p className="font-handwritten text-lg leading-none text-[var(--ps-sheet-accent)]">
-                  Written in reply to
-                </p>
-                <p className="mt-1 truncate text-sm text-[var(--ps-sheet-ink)]">
-                  {letter.redditPost.title || 'a previous note'}
-                </p>
-              </div>
-              <span className="flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] whitespace-nowrap shrink-0">
-                <span>{redditExpanded ? 'Fold' : 'Read note'}</span>
-                {redditExpanded ? (
-                  <ChevronUp className="h-4 w-4" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" />
-                )}
-              </span>
-            </button>
+            {hasExpandableDetails ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setRedditExpanded((v) => !v)}
+                  aria-expanded={redditExpanded}
+                  className="flex w-full items-center justify-between gap-4 text-left"
+                >
+                  <div className="min-w-0">
+                    <p className="font-handwritten text-lg leading-none text-[var(--ps-sheet-accent)]">
+                      Written in reply to
+                    </p>
+                    <p className="mt-1 truncate text-sm text-[var(--ps-sheet-ink)]">
+                      {letter.redditPost.title || 'a previous note'}
+                    </p>
+                  </div>
+                  <span className="flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] whitespace-nowrap shrink-0">
+                    <span>{redditExpanded ? 'Fold' : 'Read note'}</span>
+                    {redditExpanded ? (
+                      <ChevronUp className="h-4 w-4" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4" />
+                    )}
+                  </span>
+                </button>
 
-            {redditExpanded && (
-              <div className="mt-4 border-t border-[var(--ps-sheet-border)] pt-4 text-sm leading-relaxed text-[var(--ps-sheet-ink-2)]">
-                {(letter.redditPost.subreddit ||
-                  letter.redditPost.username ||
-                  letter.redditPost.postDate) && (
-                  <p className="mb-2.5 text-xs text-[var(--ps-sheet-muted)]">
-                    {[
-                      letter.redditPost.subreddit
-                        ? letter.redditPost.subreddit.startsWith('r/')
-                          ? letter.redditPost.subreddit
-                          : `r/${letter.redditPost.subreddit}`
-                        : '',
-                      letter.redditPost.username
-                        ? `u/${letter.redditPost.username.replace(/^u\//i, '')}`
-                        : '',
-                      letter.redditPost.postDate,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                {redditExpanded && (
+                  <div className="mt-4 border-t border-[var(--ps-sheet-border)] pt-4 text-sm leading-relaxed text-[var(--ps-sheet-ink-2)]">
+                    {cleanMetaParts.length > 0 && (
+                      <p className="mb-2.5 text-xs text-[var(--ps-sheet-muted)]">
+                        {cleanMetaParts.join(' · ')}
+                      </p>
+                    )}
+                    {letter.redditPost.content && (
+                      <p className="whitespace-pre-line">
+                        {letter.redditPost.content}
+                      </p>
+                    )}
+                    {safeImageUrl && !imageBroken && (
+                      <img
+                        src={safeImageUrl}
+                        alt="Original post attachment"
+                        referrerPolicy="no-referrer"
+                        onError={() => setImageBroken(true)}
+                        className="mt-3 max-h-72 rounded-lg border border-[var(--ps-sheet-border)] object-contain"
+                      />
+                    )}
+                    <div className="mt-3 flex flex-wrap items-center gap-4">
+                      {parentReplyLetter && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNavigate({
+                              name: 'public-letter',
+                              slug: parentReplyLetter.slug,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline whitespace-nowrap shrink-0"
+                        >
+                          <span>Read that letter</span>
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      )}
+                      {safeRedditUrl && (
+                        <a
+                          href={safeRedditUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline whitespace-nowrap shrink-0"
+                        >
+                          <span>View original post</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-handwritten text-lg leading-none text-[var(--ps-sheet-accent)]">
+                    Written in reply to
                   </p>
-                )}
-                {letter.redditPost.content && (
-                  <p className="whitespace-pre-line">
-                    {letter.redditPost.content}
+                  <p className="mt-1 truncate text-sm text-[var(--ps-sheet-ink)]">
+                    {parentReplyLetter?.title ||
+                      letter.redditPost.title ||
+                      'a previous letter'}
                   </p>
-                )}
-                {safeImageUrl && !imageBroken && (
-                  <img
-                    src={safeImageUrl}
-                    alt="Original post attachment"
-                    referrerPolicy="no-referrer"
-                    onError={() => setImageBroken(true)}
-                    className="mt-3 max-h-72 rounded-lg border border-[var(--ps-sheet-border)] object-contain"
-                  />
-                )}
-                {safeRedditUrl && (
-                  <a
-                    href={safeRedditUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline"
+                </div>
+                {parentReplyLetter && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNavigate({
+                        name: 'public-letter',
+                        slug: parentReplyLetter.slug,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline whitespace-nowrap shrink-0"
                   >
-                    <span>View original post</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
+                    <span>Open letter</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
                 )}
               </div>
             )}
@@ -387,11 +489,56 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
         </footer>
       </article>
 
+      {(newerLetter || earlierLetter) && (
+        <nav
+          aria-label="Adjacent letters"
+          className="mx-auto mt-8 grid max-w-2xl grid-cols-1 gap-3 sm:grid-cols-2"
+        >
+          {newerLetter ? (
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate({ name: 'public-letter', slug: newerLetter.slug })
+              }
+              className="group flex flex-col items-start rounded-xl border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)]/80 px-5 py-3.5 text-left transition-colors hover:border-[var(--ps-accent)]"
+            >
+              <span className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)]">
+                <ArrowLeft className="h-3 w-3" />
+                <span>Newer letter</span>
+              </span>
+              <span className="mt-1 line-clamp-1 font-serif-editorial text-lg font-medium text-[var(--ps-text)] group-hover:text-[var(--ps-accent)]">
+                {newerLetter.title}
+              </span>
+            </button>
+          ) : (
+            <div className="hidden sm:block" />
+          )}
+
+          {earlierLetter && (
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate({ name: 'public-letter', slug: earlierLetter.slug })
+              }
+              className="group flex flex-col items-end rounded-xl border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)]/80 px-5 py-3.5 text-right transition-colors hover:border-[var(--ps-accent)]"
+            >
+              <span className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)]">
+                <span>Earlier letter</span>
+                <ArrowRight className="h-3 w-3" />
+              </span>
+              <span className="mt-1 line-clamp-1 font-serif-editorial text-lg font-medium text-[var(--ps-text)] group-hover:text-[var(--ps-accent)]">
+                {earlierLetter.title}
+              </span>
+            </button>
+          )}
+        </nav>
+      )}
+
       <div className="mt-8 flex flex-wrap items-center justify-center gap-5">
         <button
           type="button"
           onClick={() => onNavigate({ name: 'reading-room' })}
-          className="text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-accent)]"
+          className="text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-accent)] whitespace-nowrap shrink-0"
         >
           ← All letters in the Reading Room
         </button>
@@ -401,10 +548,35 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
         <button
           type="button"
           onClick={() => setOpened(false)}
-          className="text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-accent)]"
+          className="text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-accent)] whitespace-nowrap shrink-0"
         >
           Refold envelope
         </button>
+
+        {onTogglePaperStyle && (
+          <>
+            <span className="text-[var(--ps-border)]" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={onTogglePaperStyle}
+              className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-accent)] whitespace-nowrap shrink-0"
+            >
+              {settings.paperStyle === 'dark' ? (
+                <>
+                  <Sun className="h-3 w-3" />
+                  <span>Cream paper</span>
+                </>
+              ) : (
+                <>
+                  <Flame className="h-3 w-3" />
+                  <span>Candlelight paper</span>
+                </>
+              )}
+            </button>
+          </>
+        )}
 
         {canEdit && letter.id && (
           <>
@@ -416,7 +588,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
               onClick={() =>
                 onNavigate({ name: 'compose-edit', cloudId: letter.id! })
               }
-              className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-accent)]"
+              className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-accent)] whitespace-nowrap shrink-0"
             >
               <Edit3 className="h-3 w-3" />
               <span>Edit letter</span>
@@ -432,7 +604,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
             <button
               type="button"
               onClick={() => setConfirmUnpublish(true)}
-              className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-text)]"
+              className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-text)] whitespace-nowrap shrink-0"
             >
               <span>Unpublish</span>
             </button>
@@ -442,7 +614,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
-              className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-danger)]"
+              className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-danger)] whitespace-nowrap shrink-0"
             >
               <Trash2 className="h-3 w-3" />
               <span>Delete</span>

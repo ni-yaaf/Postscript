@@ -1,27 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export type AppRoute =
-  | { name: 'desk-home' }
-  | { name: 'desk-new' }
-  | { name: 'desk-edit'; id: string }
-  | { name: 'desk-archive' }
-  | { name: 'desk-letter'; id: string }
-  | { name: 'desk-passages' }
-  | { name: 'desk-settings' }
-  | { name: 'desk-preview' }
   | { name: 'reading-room' }
   | { name: 'compose'; replyToTitle?: string; replyToSlug?: string }
   | { name: 'compose-edit'; cloudId: string }
-  | { name: 'public-letter'; slug: string };
+  | { name: 'public-letter'; slug: string }
+  | { name: 'settings' };
 
 function getBasePrefix(): string {
   const base = import.meta.env.BASE_URL || '/';
   return base.endsWith('/') ? base.slice(0, -1) : base;
-}
-
-function isPublicGitHubPagesRoot(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.location.hostname.endsWith('.github.io');
 }
 
 export function parseRouteFromLocation(): AppRoute {
@@ -31,7 +19,7 @@ export function parseRouteFromLocation(): AppRoute {
     path = path.slice(basePrefix.length) || '/';
   }
 
-  // Support hash routes like #/desk or #/letters/slug for static bookmarking
+  // Support hash routes like #/letters/slug for static bookmarking
   const hash = window.location.hash;
   if (hash && hash.startsWith('#/')) {
     path = hash.slice(1);
@@ -56,77 +44,19 @@ export function parseRouteFromLocation(): AppRoute {
     const replyToSlug = searchParams.get('replyToSlug') || undefined;
     return { name: 'compose', replyToTitle, replyToSlug };
   }
-  if (normalized === '/reading-room') {
-    return { name: 'reading-room' };
-  }
-  if (normalized === '/preview') {
-    return { name: 'desk-preview' };
-  }
-  if (normalized === '/desk/new') {
-    return { name: 'desk-new' };
-  }
-  if (normalized.startsWith('/desk/edit/')) {
-    const id = decodeURIComponent(normalized.slice('/desk/edit/'.length));
-    if (id) return { name: 'desk-edit', id };
-  }
-  if (normalized === '/desk/archive') {
-    return { name: 'desk-archive' };
-  }
-  if (normalized.startsWith('/desk/letter/')) {
-    const id = decodeURIComponent(normalized.slice('/desk/letter/'.length));
-    if (id) return { name: 'desk-letter', id };
-  }
-  if (normalized === '/desk/passages') {
-    return { name: 'desk-passages' };
-  }
-  if (normalized === '/desk/settings') {
-    return { name: 'desk-settings' };
-  }
-  if (normalized === '/desk' || normalized === '/desk/home') {
-    return { name: 'desk-home' };
+  if (normalized === '/settings' || normalized === '/desk/settings') {
+    return { name: 'settings' };
   }
 
-  if (normalized === '/') {
-    return isPublicGitHubPagesRoot()
-      ? { name: 'reading-room' }
-      : { name: 'desk-home' };
-  }
-
-  return isPublicGitHubPagesRoot()
-    ? { name: 'reading-room' }
-    : { name: 'desk-home' };
+  return { name: 'reading-room' };
 }
 
 export function routeToPath(route: AppRoute): string {
   const basePrefix = getBasePrefix();
   let sub = '/';
   switch (route.name) {
-    case 'desk-home':
-      sub = '/desk';
-      break;
-    case 'desk-new':
-      sub = '/desk/new';
-      break;
-    case 'desk-edit':
-      sub = `/desk/edit/${encodeURIComponent(route.id)}`;
-      break;
-    case 'desk-archive':
-      sub = '/desk/archive';
-      break;
-    case 'desk-letter':
-      sub = `/desk/letter/${encodeURIComponent(route.id)}`;
-      break;
-    case 'desk-passages':
-      sub = '/desk/passages';
-      break;
-    case 'desk-settings':
-      sub = '/desk/settings';
-      break;
-    case 'desk-preview':
-      sub = '/preview';
-      break;
     case 'reading-room':
-      sub = '/reading-room';
+      sub = '/';
       break;
     case 'compose': {
       const params = new URLSearchParams();
@@ -141,6 +71,9 @@ export function routeToPath(route: AppRoute): string {
       break;
     case 'public-letter':
       sub = `/letters/${encodeURIComponent(route.slug)}/`;
+      break;
+    case 'settings':
+      sub = '/settings';
       break;
   }
   return `${basePrefix}${sub}`;

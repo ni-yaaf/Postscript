@@ -13,7 +13,7 @@
         var isUserSite = l.hostname.endsWith('.github.io') && pathParts.length > 0;
         // Detect if hosted under /<repo>/ or /
         var base = '/';
-        if (isUserSite && !['letters', 'reading-room', 'desk', 'preview', 'compose'].includes(pathParts[0])) {
+        if (isUserSite && !['letters', 'reading-room', 'compose', 'settings'].includes(pathParts[0])) {
           base = '/' + pathParts[0] + '/';
         }
         try {
@@ -23,7 +23,7 @@
       })();
     </script>
   </head>
-  <body style="background:#14110F;color:#EFE9DF;font-family:Georgia,serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;">
+  <body style="background:#120E0C;color:#EFE7DA;font-family:Georgia,serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;">
     <p style="opacity:0.75;font-size:15px;">Opening Postscript…</p>
   </body>
 </html>

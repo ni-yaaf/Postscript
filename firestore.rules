@@ -23,20 +23,25 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return request.auth != null && request.auth.token.email_verified == true;
+      return request.auth != null &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string;
     }
 
     function isAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'niyaaf18@gmail.com';
+      return isVerifiedUser() && request.auth.token.email.lower() == 'niyaaf18@gmail.com';
+    }
+
+    function isPartner() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'sara@uberkreativ.com';
     }
 
     function isAllowedCorrespondent() {
-      return isAdmin() || (
+      return isAdmin() || isPartner() || (
         isVerifiedUser() &&
         exists(/databases/$(database)/documents/config/access) &&
         get(/databases/$(database)/documents/config/access).data.restrictToAllowlist == true &&
         get(/databases/$(database)/documents/config/access).data.allowedEmails is list &&
-        request.auth.token.email is string &&
         request.auth.token.email.lower() in get(/databases/$(database)/documents/config/access).data.allowedEmails
       );
     }

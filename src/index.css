@@ -2,15 +2,15 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --ps-bg: #F5EFE4;
-  --ps-bg-secondary: #ECE3D4;
-  --ps-surface: #FAF4E9;
-  --ps-surface-elevated: #E4D9C7;
-  --ps-border: #D6C9B6;
-  --ps-border-subtle: #E5DBCB;
+  --ps-bg: #EAE1D0;
+  --ps-bg-secondary: #E1D6C2;
+  --ps-surface: #F7F1E5;
+  --ps-surface-elevated: #DDD0BC;
+  --ps-border: #CEBFA9;
+  --ps-border-subtle: #DFD4C2;
   --ps-text: #241C16;
   --ps-text-secondary: #5B4E41;
-  --ps-text-muted: #7C6E5E;
+  --ps-text-muted: #756757;
   --ps-accent: #946D29;
   --ps-accent-hover: #7B581E;
   --ps-accent-soft: rgba(148, 109, 41, 0.12);
@@ -20,17 +20,21 @@
   --ps-danger: #9B3B36;
   --ps-paper-grain: rgba(36, 28, 22, 0.02);
   --ps-selection: rgba(148, 109, 41, 0.22);
+  --ps-sheet-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.55) inset,
+    0 2px 6px rgba(42, 30, 18, 0.08),
+    0 20px 44px -22px rgba(42, 30, 18, 0.22);
 
   /* Cream & parchment letter sheet tokens */
-  --ps-sheet-bg: #F6EFE2;
-  --ps-sheet-bg-edge: #EFE5D3;
-  --ps-sheet-border: #DDD0BA;
+  --ps-sheet-bg: #FAF5EC;
+  --ps-sheet-bg-edge: #F2E9D9;
+  --ps-sheet-border: #D9CCB6;
   --ps-sheet-ink: #261E18;
   --ps-sheet-ink-2: #5D4F42;
-  --ps-sheet-muted: #847463;
+  --ps-sheet-muted: #7C6D5D;
   --ps-sheet-accent: #936A25;
   --ps-sheet-rule: rgba(114, 90, 64, 0.085);
-  --ps-sheet-slip: #EDE3D1;
+  --ps-sheet-slip: #EFE6D6;
 }
 
 .dark {
@@ -52,6 +56,10 @@
   --ps-danger: #C96A63;
   --ps-paper-grain: rgba(239, 231, 218, 0.015);
   --ps-selection: rgba(197, 159, 89, 0.24);
+  --ps-sheet-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.25) inset,
+    0 2px 6px rgba(0, 0, 0, 0.14),
+    0 28px 64px -26px rgba(0, 0, 0, 0.72);
 }
 
 /* Optional dark-paper mode if author/reader switches to candlelight paper */
@@ -122,10 +130,7 @@ html[data-paper="dark"] {
     linear-gradient(180deg, transparent 0%, var(--ps-sheet-bg-edge) 100%);
   color: var(--ps-sheet-ink);
   border: 1px solid var(--ps-sheet-border);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.25) inset,
-    0 2px 6px rgba(0, 0, 0, 0.14),
-    0 28px 64px -26px rgba(0, 0, 0, 0.72);
+  box-shadow: var(--ps-sheet-shadow);
   position: relative;
 }
 
@@ -148,9 +153,7 @@ html[data-paper="dark"] {
     linear-gradient(155deg, rgba(255, 255, 255, 0.18) 0%, transparent 48%, rgba(140, 110, 75, 0.08) 100%);
   color: var(--ps-sheet-ink);
   border: 1px solid var(--ps-sheet-border);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.3) inset,
-    0 28px 64px -24px rgba(0, 0, 0, 0.75);
+  box-shadow: var(--ps-sheet-shadow);
 }
 
 /* Gentle page-opening transition */

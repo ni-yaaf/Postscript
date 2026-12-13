@@ -41,7 +41,7 @@ const REQUIRED_LETTER_KEYS = [
 
 const SERVER_TIME_SENTINEL = '__SERVER_TIME__';
 
-const ALLOWED_TEST_EMAILS = ['neonate@example.com'];
+const PARTNER_EMAIL = 'sara@uberkreativ.com';
 
 function validateLetterCreate(
   auth: SimAuth | null,
@@ -51,9 +51,10 @@ function validateLetterCreate(
   if (!auth || !auth.emailVerified) {
     return { allowed: false, reason: 'Unauthenticated or unverified email' };
   }
-  const isOwner = auth.email.toLowerCase() === ADMIN_EMAIL;
-  const isAllowed =
-    isOwner || ALLOWED_TEST_EMAILS.includes(auth.email.toLowerCase());
+  const normalizedEmail = auth.email.toLowerCase();
+  const isOwner = normalizedEmail === ADMIN_EMAIL;
+  const isPartner = normalizedEmail === PARTNER_EMAIL;
+  const isAllowed = isOwner || isPartner;
   if (!isAllowed) {
     return { allowed: false, reason: 'Email not in fail-closed allowlist' };
   }
@@ -130,7 +131,7 @@ function makeValidPayload(uid: string, id = 'ltr_test_01'): Record<string, unkno
     direction: 'from-neonate',
     authorUid: uid,
     authorLabel: 'Neonate',
-    recipientLabel: 'You',
+    recipientLabel: 'Unc',
     replyToTitle: '',
     replyToMeta: '',
     replyToUrl: '',
@@ -144,7 +145,12 @@ function makeValidPayload(uid: string, id = 'ltr_test_01'): Record<string, unkno
 function runSuite(): void {
   const verifiedUser: SimAuth = {
     uid: 'user_neonate_123',
-    email: 'neonate@example.com',
+    email: 'sara@uberkreativ.com',
+    emailVerified: true,
+  };
+  const outsiderUser: SimAuth = {
+    uid: 'user_stranger_999',
+    email: 'stranger@gmail.com',
     emailVerified: true,
   };
   const unverifiedSpoof: SimAuth = {
@@ -155,9 +161,14 @@ function runSuite(): void {
 
   const cases: Array<{ name: string; passIfAllowed: boolean; res: ValidationResult }> = [
     {
-      name: 'Valid verified publish succeeds',
+      name: 'Valid verified partner publish succeeds',
       passIfAllowed: true,
       res: validateLetterCreate(verifiedUser, 'ltr_test_01', makeValidPayload(verifiedUser.uid)),
+    },
+    {
+      name: 'Unapproved outsider email rejected',
+      passIfAllowed: false,
+      res: validateLetterCreate(outsiderUser, 'ltr_test_01', makeValidPayload(outsiderUser.uid)),
     },
     {
       name: '1. Unauthenticated write rejected',

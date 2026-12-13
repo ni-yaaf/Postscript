@@ -146,7 +146,7 @@ export function cloudDocToPublicLetter(data: CloudLetterDoc): PublicLetter {
     source: 'cloud',
     redditPost: {
       title: data.replyToTitle || '',
-      username: data.direction === 'to-neonate' ? data.recipientLabel : data.authorLabel,
+      username: '',
       subreddit: data.replyToMeta || '',
       url: sanitizeExternalUrl(data.replyToUrl || ''),
       postDate: '',
@@ -213,11 +213,11 @@ async function saveCloudLetter(
   }
 
   const cleanAuthor = clampString(
-    input.authorLabel || (input.direction === 'from-neonate' ? 'Neonate' : 'Postscript'),
+    input.authorLabel || (input.direction === 'from-neonate' ? 'Neonate' : 'Unc'),
     BLUEPRINT_LIMITS.AUTHOR_LABEL_MAX
   );
   const cleanRecipient = clampString(
-    input.recipientLabel || (input.direction === 'from-neonate' ? 'You' : 'Neonate'),
+    input.recipientLabel || (input.direction === 'from-neonate' ? 'Unc' : 'Neonate'),
     BLUEPRINT_LIMITS.RECIPIENT_LABEL_MAX
   );
 
@@ -232,8 +232,8 @@ async function saveCloudLetter(
     tags: normalizeTags(input.tags),
     status: targetStatus,
     direction: input.direction,
-    authorLabel: cleanAuthor || 'Neonate',
-    recipientLabel: cleanRecipient || 'You',
+    authorLabel: cleanAuthor || 'Unc',
+    recipientLabel: cleanRecipient || 'Neonate',
     replyToTitle: clampString(input.replyToTitle, BLUEPRINT_LIMITS.REPLY_TITLE_MAX),
     replyToMeta: clampString(input.replyToMeta, BLUEPRINT_LIMITS.REPLY_META_MAX),
     replyToUrl: clampString(
@@ -304,52 +304,6 @@ export async function saveCloudDraft(
   user: User
 ): Promise<{ id: string; slug: string }> {
   return saveCloudLetter(input, user, 'draft');
-}
-
-export async function importArchiveLettersToCloud(
-  archiveLetters: PublicLetter[],
-  existingCloudSlugs: Set<string>,
-  adminUser: User
-): Promise<number> {
-  let importedCount = 0;
-  for (const item of archiveLetters) {
-    if (existingCloudSlugs.has(item.slug)) continue;
-    const safeId = buildSafeDocumentId(`archive_${item.slug}`);
-    const parsedDate = Date.parse(item.publishedAt);
-    const customPublishedAt = !Number.isNaN(parsedDate)
-      ? new Date(parsedDate)
-      : undefined;
-
-    const replyMeta = [
-      item.redditPost?.subreddit || '',
-      item.redditPost?.postDate || '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
-
-    await saveCloudLetter(
-      {
-        id: safeId,
-        slug: item.slug,
-        title: item.title,
-        subtitle: item.subtitle,
-        contentHtml: item.contentHtml,
-        tags: item.tags || [],
-        direction: item.direction || 'to-neonate',
-        authorLabel: item.authorLabel || 'Postscript',
-        recipientLabel: item.recipientLabel || 'Neonate',
-        replyToTitle: item.redditPost?.title || '',
-        replyToMeta: replyMeta,
-        replyToUrl: item.redditPost?.url || '',
-        replyToContent: item.redditPost?.content || '',
-      },
-      adminUser,
-      'published',
-      { customPublishedAt }
-    );
-    importedCount += 1;
-  }
-  return importedCount;
 }
 
 export async function unpublishCloudLetter(letterId: string): Promise<void> {

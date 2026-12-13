@@ -42,6 +42,7 @@ const COMPOSE_DRAFT_KEY = 'postscript_compose_draft_v1';
 interface ComposeLetterPageProps {
   settings: AppSettings;
   replyToTitle?: string;
+  replyToSlug?: string;
   existingCloudLetter?: PublicLetter;
   onNavigate: (route: AppRoute) => void;
   onToast: (text: string, tone?: 'neutral' | 'success' | 'error') => void;
@@ -50,6 +51,7 @@ interface ComposeLetterPageProps {
 export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
   settings,
   replyToTitle,
+  replyToSlug,
   existingCloudLetter,
   onNavigate,
   onToast,
@@ -71,8 +73,13 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
   });
 
   const [authorLabel, setAuthorLabel] = useState<string>(() => {
-    if (existingCloudLetter?.authorLabel) return existingCloudLetter.authorLabel;
-    if (isAdmin) return 'Postscript';
+    if (existingCloudLetter?.authorLabel) {
+      return existingCloudLetter.authorLabel === 'Postscript' &&
+        existingCloudLetter.direction !== 'from-neonate'
+        ? 'Unc'
+        : existingCloudLetter.authorLabel;
+    }
+    if (isAdmin) return 'Unc';
     try {
       return localStorage.getItem(PEN_NAME_KEY) || 'Neonate';
     } catch {
@@ -82,9 +89,12 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
 
   const [recipientLabel, setRecipientLabel] = useState<string>(() => {
     if (existingCloudLetter?.recipientLabel) {
-      return existingCloudLetter.recipientLabel;
+      return existingCloudLetter.recipientLabel === 'You' &&
+        existingCloudLetter.direction === 'from-neonate'
+        ? 'Unc'
+        : existingCloudLetter.recipientLabel;
     }
-    return isAdmin ? settings.recipientLabel || 'Neonate' : 'You';
+    return isAdmin ? settings.recipientLabel || 'Neonate' : 'Unc';
   });
 
   // Automatically orient direction and labels once Firebase auth state resolves
@@ -95,11 +105,11 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
     initializedAuthRole.current = true;
     if (isAdmin) {
       setDirection('to-neonate');
-      setAuthorLabel('Postscript');
+      setAuthorLabel('Unc');
       setRecipientLabel(settings.recipientLabel || 'Neonate');
     } else {
       setDirection('from-neonate');
-      setRecipientLabel('You');
+      setRecipientLabel('Unc');
       try {
         setAuthorLabel(localStorage.getItem(PEN_NAME_KEY) || 'Neonate');
       } catch {
@@ -198,11 +208,11 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
     setDirectionManuallySet(true);
     if (direction === 'from-neonate') {
       setDirection('to-neonate');
-      setAuthorLabel('Postscript');
+      setAuthorLabel('Unc');
       setRecipientLabel(settings.recipientLabel || 'Neonate');
     } else {
       setDirection('from-neonate');
-      setRecipientLabel('You');
+      setRecipientLabel('Unc');
       try {
         setAuthorLabel(localStorage.getItem(PEN_NAME_KEY) || 'Neonate');
       } catch {
@@ -214,25 +224,35 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
   const words = countWords(contentHtml, true);
   const readingMins = estimateReadingTime(words);
 
-  const buildPayload = () => ({
-    id: cloudId || existingCloudLetter?.id,
-    slug: existingCloudLetter?.slug || title,
-    title,
-    subtitle,
-    contentHtml,
-    tags: existingCloudLetter?.tags || [],
-    direction,
-    authorLabel:
-      authorLabel.trim() ||
-      (direction === 'from-neonate' ? 'Neonate' : 'Postscript'),
-    recipientLabel:
-      recipientLabel.trim() ||
-      (direction === 'from-neonate' ? 'You' : 'Neonate'),
-    replyToTitle: replyTitle.trim(),
-    replyToMeta: existingCloudLetter?.redditPost.subreddit || '',
-    replyToUrl: existingCloudLetter?.redditPost.url || '',
-    replyToContent: existingCloudLetter?.redditPost.content || '',
-  });
+  const buildPayload = () => {
+    const cleanReplyTitle = replyTitle.trim();
+    const existingMeta = existingCloudLetter?.redditPost.subreddit || '';
+    const replyMeta = !cleanReplyTitle
+      ? ''
+      : replyToSlug
+        ? `letter:${replyToSlug}`
+        : existingMeta;
+
+    return {
+      id: cloudId || existingCloudLetter?.id,
+      slug: existingCloudLetter?.slug || title,
+      title,
+      subtitle,
+      contentHtml,
+      tags: existingCloudLetter?.tags || [],
+      direction,
+      authorLabel:
+        authorLabel.trim() ||
+        (direction === 'from-neonate' ? 'Neonate' : 'Unc'),
+      recipientLabel:
+        recipientLabel.trim() ||
+        (direction === 'from-neonate' ? 'Unc' : 'Neonate'),
+      replyToTitle: cleanReplyTitle,
+      replyToMeta: replyMeta,
+      replyToUrl: existingCloudLetter?.redditPost.url || '',
+      replyToContent: existingCloudLetter?.redditPost.content || '',
+    };
+  };
 
   const handleSaveCloudDraft = async () => {
     if (!title.trim()) {
@@ -537,10 +557,19 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="font-handwritten text-2xl text-[var(--ps-sheet-ink-2)]">
-              For {recipientLabel || 'You'},
+              For{' '}
+              {recipientLabel ||
+                (direction === 'from-neonate'
+                  ? 'Unc'
+                  : settings.recipientLabel || 'Neonate')}
+              ,
             </p>
             <p className="mt-0.5 text-xs text-[var(--ps-sheet-muted)]">
-              {formatReadableDate(todayIso)} · From {authorLabel || 'Neonate'}
+              {formatReadableDate(todayIso)} · From{' '}
+              {authorLabel ||
+                (direction === 'from-neonate'
+                  ? settings.recipientLabel || 'Neonate'
+                  : 'Unc')}
             </p>
           </div>
           <PostmarkStamp dateText={todayIso} className="hidden sm:inline-flex" />
@@ -562,7 +591,7 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
                 maxLength={50}
                 value={recipientLabel}
                 onChange={(e) => setRecipientLabel(e.target.value)}
-                placeholder="You"
+                placeholder={direction === 'from-neonate' ? 'Unc' : 'Neonate'}
                 className="w-28 rounded-md border border-[var(--ps-sheet-border)] bg-[var(--ps-sheet-bg)] px-2.5 py-1 text-xs text-[var(--ps-sheet-ink)] focus:border-[var(--ps-sheet-accent)] focus:outline-none"
               />
             </div>
@@ -580,7 +609,7 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
                 maxLength={50}
                 value={authorLabel}
                 onChange={(e) => setAuthorLabel(e.target.value)}
-                placeholder="Your name"
+                placeholder={direction === 'from-neonate' ? 'Neonate' : 'Unc'}
                 className="w-28 rounded-md border border-[var(--ps-sheet-border)] bg-[var(--ps-sheet-bg)] px-2.5 py-1 text-xs text-[var(--ps-sheet-ink)] focus:border-[var(--ps-sheet-accent)] focus:outline-none"
               />
             </div>
@@ -592,8 +621,8 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
             className="text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline whitespace-nowrap shrink-0"
           >
             {direction === 'from-neonate'
-              ? 'Switch to From Postscript'
-              : `Switch to From ${settings.recipientLabel || 'Neonate'}`}
+              ? `Switch to Unc → ${settings.recipientLabel || 'Neonate'}`
+              : `Switch to ${settings.recipientLabel || 'Neonate'} → Unc`}
           </button>
         </div>
 

@@ -1,16 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  CloudUpload,
   Edit3,
-  Feather,
   LogIn,
-  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
-import { formatAuthError } from '../firebase';
+import { ADMIN_EMAIL, formatAuthError, PARTNER_EMAIL } from '../firebase';
 import type { AppRoute } from '../hooks/useRouter';
-import type { Letter, PublicLetter } from '../types/letter';
+import type { PublicLetter } from '../types/letter';
 import { ConfirmModal } from '../components/ConfirmModal';
 import {
   BotanicalSprig,
@@ -19,18 +16,12 @@ import {
 } from '../components/Ornament';
 import {
   deleteCloudLetter,
-  importArchiveLettersToCloud,
   loadAccessConfig,
-  saveAccessConfig,
 } from '../utils/cloudLetters';
-import { letterToPublicLetter } from '../utils/publishing';
 import { getReadSlugs } from '../utils/readState';
 import { formatReadableDate } from '../utils/text';
 
 interface ReadingRoomIndexPageProps {
-  publicLetters: PublicLetter[];
-  localLetters: Letter[];
-  isAuthorPreview: boolean;
   recipientLabel?: string;
   onNavigate: (route: AppRoute) => void;
   onToast?: (text: string, tone?: 'neutral' | 'success' | 'error') => void;
@@ -39,9 +30,6 @@ interface ReadingRoomIndexPageProps {
 type DirectionFilter = 'all' | 'to-neonate' | 'from-neonate';
 
 export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
-  publicLetters,
-  localLetters,
-  isAuthorPreview,
   recipientLabel = 'Neonate',
   onNavigate,
   onToast,
@@ -56,20 +44,9 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
     signInWithGoogle,
   } = useFirebase();
 
-  const [previewScope, setPreviewScope] = useState<'live' | 'staged'>(
-    isAuthorPreview &&
-      publicLetters.length === 0 &&
-      cloudLetters.length === 0
-      ? 'staged'
-      : 'live'
-  );
   const [directionFilter, setDirectionFilter] =
     useState<DirectionFilter>('all');
-  const [allowedEmails, setAllowedEmails] = useState<string[]>([]);
-  const [accessLoaded, setAccessLoaded] = useState(false);
-  const [partnerEmailInput, setPartnerEmailInput] = useState('');
-  const [savingAccess, setSavingAccess] = useState(false);
-  const [migratingArchive, setMigratingArchive] = useState(false);
+  const [extraAllowedEmails, setExtraAllowedEmails] = useState<string[]>([]);
   const [deleteDraftTarget, setDeleteDraftTarget] =
     useState<PublicLetter | null>(null);
   const [deletingDraft, setDeletingDraft] = useState(false);
@@ -79,81 +56,26 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
   useEffect(() => {
     let active = true;
     if (!isAdmin) {
-      setAccessLoaded(false);
-      setAllowedEmails([]);
+      setExtraAllowedEmails([]);
       return;
     }
     loadAccessConfig()
       .then((cfg) => {
         if (!active) return;
-        setAllowedEmails(cfg?.allowedEmails || []);
-        setAccessLoaded(true);
+        const extras = (cfg?.allowedEmails || []).filter(
+          (email) =>
+            email.toLowerCase() !== ADMIN_EMAIL &&
+            email.toLowerCase() !== PARTNER_EMAIL
+        );
+        setExtraAllowedEmails(extras);
       })
       .catch(() => {
-        if (active) setAccessLoaded(true);
+        // Optional extra access config
       });
     return () => {
       active = false;
     };
   }, [isAdmin, user?.uid]);
-
-  const handleQuickAllowGmail = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user?.uid) return;
-    const cleaned = partnerEmailInput.trim().toLowerCase();
-    if (!cleaned || !cleaned.includes('@')) {
-      onToast?.('Enter a valid Gmail address.', 'error');
-      return;
-    }
-    setSavingAccess(true);
-    try {
-      const next = Array.from(new Set([...allowedEmails, cleaned]));
-      await saveAccessConfig(true, next, user.uid);
-      setAllowedEmails(next);
-      setPartnerEmailInput('');
-      onToast?.(`Allowed ${cleaned} for private correspondence.`, 'success');
-    } catch (err) {
-      onToast?.(
-        err instanceof Error ? err.message : 'Could not save Gmail access.',
-        'error'
-      );
-    } finally {
-      setSavingAccess(false);
-    }
-  };
-
-  const cloudSlugs = useMemo(
-    () => new Set(cloudLetters.map((c) => c.slug)),
-    [cloudLetters]
-  );
-
-  const unmigratedArchiveLetters = useMemo(
-    () => publicLetters.filter((item) => !cloudSlugs.has(item.slug)),
-    [publicLetters, cloudSlugs]
-  );
-
-  const handleMigrateArchive = async () => {
-    if (!user || !isAdmin || unmigratedArchiveLetters.length === 0) return;
-    setMigratingArchive(true);
-    try {
-      const count = await importArchiveLettersToCloud(
-        unmigratedArchiveLetters,
-        cloudSlugs,
-        user
-      );
-      onToast?.(
-        `Moved ${count} archive letter${count === 1 ? '' : 's'} into private cloud storage.`,
-        'success'
-      );
-    } catch (err) {
-      onToast?.(
-        err instanceof Error ? err.message : 'Could not move archive letters.',
-        'error'
-      );
-    } finally {
-      setMigratingArchive(false);
-    }
-  };
 
   const handleConfirmDeleteDraft = async () => {
     if (!deleteDraftTarget?.id) return;
@@ -169,57 +91,14 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
     }
   };
 
-  const mergedLiveLetters = useMemo(() => {
-    const bySlug = new Map<string, PublicLetter>();
-    for (const staticItem of publicLetters) {
-      bySlug.set(staticItem.slug, {
-        ...staticItem,
-        direction: staticItem.direction || 'to-neonate',
-        recipientLabel: staticItem.recipientLabel || recipientLabel,
-        source: 'static',
-      });
-    }
-    for (const cloudItem of cloudLetters) {
-      bySlug.set(cloudItem.slug, cloudItem);
-    }
-    return Array.from(bySlug.values()).sort(
-      (a, b) =>
-        new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
-    );
-  }, [publicLetters, cloudLetters, recipientLabel]);
-
-  const baseLetters: PublicLetter[] = useMemo(() => {
-    if (isAuthorPreview && previewScope === 'staged') {
-      return localLetters
-        .filter((l) => l.status !== 'unpublished')
-        .map((l) => ({
-          ...letterToPublicLetter(l),
-          direction: 'to-neonate' as const,
-          recipientLabel,
-        }))
-        .sort(
-          (a, b) =>
-            new Date(b.publishedAt).getTime() -
-            new Date(a.publishedAt).getTime()
-        );
-    }
-    return mergedLiveLetters;
-  }, [
-    isAuthorPreview,
-    previewScope,
-    localLetters,
-    mergedLiveLetters,
-    recipientLabel,
-  ]);
-
   const displayedLetters = useMemo(() => {
-    if (directionFilter === 'all') return baseLetters;
-    return baseLetters.filter(
+    if (directionFilter === 'all') return cloudLetters;
+    return cloudLetters.filter(
       (item) => (item.direction || 'to-neonate') === directionFilter
     );
-  }, [baseLetters, directionFilter]);
+  }, [cloudLetters, directionFilter]);
 
-  const hasRepliesFromNeonate = baseLetters.some(
+  const hasRepliesFromNeonate = cloudLetters.some(
     (l) => l.direction === 'from-neonate'
   );
 
@@ -235,43 +114,65 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
     }
   };
 
+  const showStandaloneSignInInvitation =
+    !user && !cloudLoading && displayedLetters.length === 0;
+
+  const featuredLetter =
+    displayedLetters.length > 0 ? displayedLetters[0] : undefined;
+  const earlierLetters =
+    displayedLetters.length > 1 ? displayedLetters.slice(1) : [];
+
+  const renderReplyLine = (letter: PublicLetter) => {
+    if (!letter.redditPost.title) return null;
+    return (
+      <p className="mt-1.5 text-xs italic opacity-85">
+        In reply to: {letter.redditPost.title}
+      </p>
+    );
+  };
+
+  const formatAttribution = (letter: PublicLetter) => {
+    const isFromNeonate = letter.direction === 'from-neonate';
+    const rawAuthor = (letter.authorLabel || '').trim();
+    const rawRecipient = (letter.recipientLabel || '').trim();
+    const author = isFromNeonate
+      ? rawAuthor || recipientLabel
+      : !rawAuthor || rawAuthor === 'Postscript'
+        ? 'Unc'
+        : rawAuthor;
+    const recipient = isFromNeonate
+      ? !rawRecipient || rawRecipient === 'You'
+        ? 'Unc'
+        : rawRecipient
+      : rawRecipient || recipientLabel;
+    return `From ${author} · For ${recipient}`;
+  };
+
   return (
-    <div className="mx-auto max-w-3xl px-5 py-12 sm:px-8 sm:py-16">
+    <div className="mx-auto max-w-4xl px-5 py-12 sm:px-8 sm:py-16">
       <header className="text-center">
         <p className="font-handwritten text-2xl text-[var(--ps-accent)]">
-          For {recipientLabel} &amp; You,
+          Unc &amp; {recipientLabel},
         </p>
         <h1 className="mt-1 font-serif-editorial text-4xl font-medium tracking-tight text-[var(--ps-text)] sm:text-5xl [text-wrap:balance]">
           A place for words.
         </h1>
         <p className="mx-auto mt-3 max-w-lg font-serif-editorial italic text-xl leading-relaxed text-[var(--ps-text-secondary)]">
-          Some thoughts are too long for a comment. Some words deserve their
-          own page.
+          A quiet two-way correspondence—some thoughts deserve their own page.
         </p>
-
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => onNavigate({ name: 'compose' })}
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[var(--ps-accent)] px-5 py-2 text-sm font-medium text-[#14110F] transition-colors hover:bg-[var(--ps-accent-hover)] whitespace-nowrap shrink-0"
-          >
-            <Feather className="h-4 w-4" />
-            <span>Write &amp; Publish a Letter</span>
-          </button>
-        </div>
       </header>
 
       <NotebookDivider variant="botanical" className="my-10" />
 
-      {!user && (
+      {!user && !showStandaloneSignInInvitation && (
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] px-5 py-4">
           <div className="min-w-0">
             <p className="text-sm font-medium text-[var(--ps-text)]">
-              Private correspondence · Sign in with your approved Gmail
+              Private correspondence · Sign in with your approved Google account
             </p>
             <p className="mt-0.5 text-xs text-[var(--ps-text-secondary)]">
               Sign in once to read newly synced letters, save cloud drafts, or
-              publish in one click.
+              write back.
             </p>
           </div>
           <button
@@ -286,80 +187,19 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
         </div>
       )}
 
-      {isAdmin && accessLoaded && allowedEmails.length === 0 && (
-        <div className="mb-8 rounded-xl border border-[var(--ps-accent)]/40 bg-[var(--ps-bg-secondary)] px-5 py-4">
-          <div className="flex items-start gap-2.5">
-            <ShieldCheck className="mt-0.5 h-4 w-4 text-[var(--ps-accent)] shrink-0" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-[var(--ps-text)]">
-                Add her Gmail address to unlock two-way cloud letters
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--ps-text-secondary)]">
-                Cloud letters are currently locked to your account ({user?.email}
-                ). Add her Gmail below so she is the only other person who can
-                read and publish letters.
-              </p>
-              <form
-                onSubmit={handleQuickAllowGmail}
-                className="mt-3 flex flex-wrap items-center gap-2"
-              >
-                <input
-                  type="email"
-                  value={partnerEmailInput}
-                  onChange={(e) => setPartnerEmailInput(e.target.value)}
-                  placeholder="her.email@gmail.com"
-                  className="min-h-[38px] flex-1 min-w-[200px] max-w-xs rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg)] px-3 text-sm text-[var(--ps-text)] focus:border-[var(--ps-accent)] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={savingAccess}
-                  className="inline-flex min-h-[38px] items-center rounded-lg bg-[var(--ps-accent)] px-4 py-1.5 text-xs font-medium text-[#14110F] hover:bg-[var(--ps-accent-hover)] disabled:opacity-50"
-                >
-                  {savingAccess ? 'Saving…' : 'Allow Gmail'}
-                </button>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {isAdmin && unmigratedArchiveLetters.length > 0 && (
-        <div className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] px-5 py-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-[var(--ps-text)]">
-              Move {unmigratedArchiveLetters.length} earlier static letter
-              {unmigratedArchiveLetters.length === 1 ? '' : 's'} into private
-              Cloud
-            </p>
-            <p className="mt-0.5 text-xs text-[var(--ps-text-secondary)]">
-              Copy them into Firestore under your Gmail lock so you can delete{' '}
-              <code>public/data/letters.json</code> from your public repo.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleMigrateArchive}
-            disabled={migratingArchive}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[var(--ps-accent)] px-4 py-1.5 text-xs font-medium text-[#14110F] hover:bg-[var(--ps-accent-hover)] whitespace-nowrap shrink-0 disabled:opacity-50"
-          >
-            <CloudUpload className="h-3.5 w-3.5" />
-            <span>
-              {migratingArchive ? 'Moving…' : 'Move to Cloud'}
-            </span>
-          </button>
-        </div>
-      )}
-
-      {isAdmin && accessLoaded && allowedEmails.length > 0 && (
+      {isAdmin && (
         <p className="mb-6 text-center text-xs text-[var(--ps-text-muted)]">
-          Shared privately with {allowedEmails.join(', ')}
+          Private to {ADMIN_EMAIL} &amp; {PARTNER_EMAIL}
+          {extraAllowedEmails.length > 0
+            ? ` (+ ${extraAllowedEmails.join(', ')})`
+            : ''}
           <span aria-hidden="true"> · </span>
           <button
             type="button"
-            onClick={() => onNavigate({ name: 'desk-settings' })}
+            onClick={() => onNavigate({ name: 'settings' })}
             className="text-[var(--ps-accent)] hover:underline"
           >
-            Manage in Settings
+            Settings
           </button>
         </p>
       )}
@@ -416,39 +256,6 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
         </section>
       )}
 
-      {isAuthorPreview && (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] px-4 py-3 text-xs">
-          <span className="text-[var(--ps-text-secondary)]">
-            Preview source:
-          </span>
-          <div className="inline-flex rounded-md bg-[var(--ps-bg)] p-1">
-            <button
-              type="button"
-              onClick={() => setPreviewScope('live')}
-              className={`rounded px-3 py-1 font-medium transition-colors ${
-                previewScope === 'live'
-                  ? 'bg-[var(--ps-surface)] text-[var(--ps-accent)]'
-                  : 'text-[var(--ps-text-muted)] hover:text-[var(--ps-text)]'
-              }`}
-            >
-              Live Reading Room ({mergedLiveLetters.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setPreviewScope('staged')}
-              className={`rounded px-3 py-1 font-medium transition-colors ${
-                previewScope === 'staged'
-                  ? 'bg-[var(--ps-surface)] text-[var(--ps-accent)]'
-                  : 'text-[var(--ps-text-muted)] hover:text-[var(--ps-text)]'
-              }`}
-            >
-              Local Notebook (
-              {localLetters.filter((l) => l.status !== 'unpublished').length})
-            </button>
-          </div>
-        </div>
-      )}
-
       {hasRepliesFromNeonate && (
         <div className="mb-7 flex items-center justify-between gap-3">
           <div
@@ -458,8 +265,8 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
           >
             {(
               [
-                { id: 'all', label: `All Letters (${baseLetters.length})` },
-                { id: 'to-neonate', label: `For ${recipientLabel}` },
+                { id: 'all', label: `All Letters (${cloudLetters.length})` },
+                { id: 'to-neonate', label: 'From Unc' },
                 { id: 'from-neonate', label: `From ${recipientLabel}` },
               ] as const
             ).map((tab) => {
@@ -471,7 +278,7 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setDirectionFilter(tab.id)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-[var(--ps-surface)] text-[var(--ps-accent)] shadow-sm'
                       : 'text-[var(--ps-text-secondary)] hover:text-[var(--ps-text)]'
@@ -491,7 +298,34 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
             Opening the reading room…
           </p>
         </div>
-      ) : displayedLetters.length === 0 ? (
+      ) : showStandaloneSignInInvitation ? (
+        <div className="envelope-card animate-letter-unfold mx-auto max-w-xl rounded-xl px-7 py-11 text-center sm:px-12 sm:py-12">
+          <BotanicalSprig className="mx-auto mb-3 h-11 w-11 text-[var(--ps-olive)] opacity-80" />
+          <p className="font-handwritten text-2xl text-[var(--ps-sheet-accent)]">
+            Sealed for Unc &amp; {recipientLabel}
+          </p>
+          <h2 className="mt-1 font-serif-editorial text-3xl font-medium text-[var(--ps-sheet-ink)] [text-wrap:balance]">
+            Your shared letters are waiting inside.
+          </h2>
+          <p className="mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-[var(--ps-sheet-ink-2)]">
+            Sign in with your approved Google account to open your private
+            letters, read replies, and write back.
+          </p>
+          <div className="mt-7 flex justify-center">
+            <button
+              type="button"
+              onClick={handleSignIn}
+              disabled={signingIn}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[var(--ps-seal)] px-6 py-2.5 text-sm font-medium text-[#FAF4E9] transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 disabled:opacity-50"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>
+                {signingIn ? 'Signing in…' : 'Sign in with Google'}
+              </span>
+            </button>
+          </div>
+        </div>
+      ) : !featuredLetter ? (
         <div className="stationery-sheet rounded-xl p-10 text-center">
           <BotanicalSprig className="mx-auto mb-3 h-12 w-12 text-[var(--ps-olive)] opacity-80" />
           <p className="font-serif-editorial text-2xl text-[var(--ps-sheet-ink)]">
@@ -503,9 +337,10 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
           </p>
         </div>
       ) : (
-        <div className="space-y-6">
-          {displayedLetters.map((letter) => {
-            const isFromNeonate = letter.direction === 'from-neonate';
+        <div className="space-y-10">
+          {/* Featured Latest Letter */}
+          {(() => {
+            const letter = featuredLetter;
             const isUnread = !readSlugs.has(letter.slug);
             const canEditCloud = Boolean(
               letter.source === 'cloud' &&
@@ -515,18 +350,17 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
             );
 
             return (
-              <article
-                key={letter.id || letter.slug}
-                className="stationery-sheet rounded-xl px-6 py-7 transition-transform duration-200 hover:-translate-y-0.5 sm:px-10 sm:py-8"
-              >
+              <article className="stationery-sheet rounded-xl px-6 py-8 transition-transform duration-200 hover:-translate-y-0.5 sm:px-10 sm:py-9">
                 <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ps-sheet-muted)]">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ps-sheet-muted)] tabular-nums">
                       <span>
-                        {isFromNeonate
-                          ? `From ${letter.authorLabel || recipientLabel} · For ${letter.recipientLabel || 'You'}`
-                          : `For ${letter.recipientLabel || recipientLabel}`}
+                        {earlierLetters.length > 0
+                          ? 'Latest letter'
+                          : 'Correspondence'}
                       </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{formatAttribution(letter)}</span>
                       <span aria-hidden="true">·</span>
                       <span>{formatReadableDate(letter.publishedAt)}</span>
                       <span aria-hidden="true">·</span>
@@ -541,17 +375,26 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                       )}
                     </div>
 
-                    <h2 className="mt-1.5 font-serif-editorial text-3xl font-medium leading-snug text-[var(--ps-sheet-ink)] [text-wrap:balance]">
+                    <h2 className="mt-2 font-serif-editorial text-3xl font-medium leading-snug text-[var(--ps-sheet-ink)] sm:text-4xl [text-wrap:balance]">
                       <button
                         type="button"
                         onClick={() =>
-                          onNavigate({ name: 'public-letter', slug: letter.slug })
+                          onNavigate({
+                            name: 'public-letter',
+                            slug: letter.slug,
+                          })
                         }
                         className="text-left transition-colors hover:text-[var(--ps-sheet-accent)] focus-visible:outline-2 focus-visible:outline-[var(--ps-sheet-accent)]"
                       >
                         {letter.title}
                       </button>
                     </h2>
+
+                    {letter.subtitle && (
+                      <p className="mt-1.5 font-serif-editorial italic text-xl text-[var(--ps-sheet-ink-2)]">
+                        {letter.subtitle}
+                      </p>
+                    )}
                   </div>
 
                   <PostmarkStamp
@@ -560,23 +403,21 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                   />
                 </div>
 
-                {letter.redditPost.title && (
-                  <p className="mt-1.5 text-xs italic text-[var(--ps-sheet-muted)]">
-                    In reply to: {letter.redditPost.title}
-                  </p>
-                )}
+                <div className="text-[var(--ps-sheet-muted)]">
+                  {renderReplyLine(letter)}
+                </div>
 
-                <p className="mt-3 font-serif-editorial text-lg leading-relaxed text-[var(--ps-sheet-ink-2)]">
+                <p className="mt-4 font-serif-editorial text-xl leading-relaxed text-[var(--ps-sheet-ink-2)]">
                   {letter.excerpt}
                 </p>
 
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ps-sheet-border)] pt-4">
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ps-sheet-border)] pt-4">
                   <button
                     type="button"
                     onClick={() =>
                       onNavigate({ name: 'public-letter', slug: letter.slug })
                     }
-                    className="text-sm font-medium text-[var(--ps-sheet-accent)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--ps-sheet-accent)]"
+                    className="text-sm font-medium text-[var(--ps-sheet-accent)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--ps-sheet-accent)] whitespace-nowrap shrink-0"
                   >
                     Open envelope →
                   </button>
@@ -585,9 +426,12 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        onNavigate({ name: 'compose-edit', cloudId: letter.id! })
+                        onNavigate({
+                          name: 'compose-edit',
+                          cloudId: letter.id!,
+                        })
                       }
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-muted)] hover:text-[var(--ps-sheet-ink)]"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-muted)] hover:text-[var(--ps-sheet-ink)] whitespace-nowrap shrink-0"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                       <span>Edit</span>
@@ -596,7 +440,113 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                 </div>
               </article>
             );
-          })}
+          })()}
+
+          {/* Earlier Correspondence Ledger */}
+          {earlierLetters.length > 0 && (
+            <section aria-label="Earlier correspondence">
+              <div className="mb-4 flex items-center justify-between gap-4 border-b border-[var(--ps-border-subtle)] pb-2.5">
+                <h2 className="font-serif-editorial text-xl font-medium text-[var(--ps-text-secondary)]">
+                  Earlier Correspondence
+                </h2>
+                <span className="text-xs text-[var(--ps-text-muted)] tabular-nums">
+                  {earlierLetters.length}{' '}
+                  {earlierLetters.length === 1 ? 'letter' : 'letters'}
+                </span>
+              </div>
+
+              <div className="space-y-4">
+                {earlierLetters.map((letter) => {
+                  const isUnread = !readSlugs.has(letter.slug);
+                  const canEditCloud = Boolean(
+                    letter.source === 'cloud' &&
+                      letter.id &&
+                      user?.uid &&
+                      letter.authorUid === user.uid
+                  );
+
+                  return (
+                    <article
+                      key={letter.id || letter.slug}
+                      className="rounded-xl border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)]/75 px-6 py-6 transition-colors hover:border-[var(--ps-accent)]/50 sm:px-8"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ps-text-muted)] tabular-nums">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span>{formatAttribution(letter)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{formatReadableDate(letter.publishedAt)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{letter.readingTimeMinutes} min read</span>
+                          {isUnread && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-medium text-[var(--ps-accent)]">
+                                Unread
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <h3 className="mt-1.5 font-serif-editorial text-2xl font-medium leading-snug text-[var(--ps-text)] sm:text-3xl [text-wrap:balance]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNavigate({
+                              name: 'public-letter',
+                              slug: letter.slug,
+                            })
+                          }
+                          className="text-left transition-colors hover:text-[var(--ps-accent)] focus-visible:outline-2 focus-visible:outline-[var(--ps-accent)]"
+                        >
+                          {letter.title}
+                        </button>
+                      </h3>
+
+                      <div className="text-[var(--ps-text-muted)]">
+                        {renderReplyLine(letter)}
+                      </div>
+
+                      <p className="mt-2.5 line-clamp-2 font-serif-editorial text-lg leading-relaxed text-[var(--ps-text-secondary)]">
+                        {letter.excerpt}
+                      </p>
+
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNavigate({
+                              name: 'public-letter',
+                              slug: letter.slug,
+                            })
+                          }
+                          className="text-xs font-medium text-[var(--ps-accent)] hover:underline whitespace-nowrap shrink-0"
+                        >
+                          Open envelope →
+                        </button>
+
+                        {canEditCloud && letter.id && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNavigate({
+                                name: 'compose-edit',
+                                cloudId: letter.id!,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-text-muted)] hover:text-[var(--ps-text)] whitespace-nowrap shrink-0"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            <span>Edit</span>
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
       )}
 

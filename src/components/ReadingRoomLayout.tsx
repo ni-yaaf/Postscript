@@ -1,13 +1,15 @@
 import React from 'react';
-import { Feather, LogIn, LogOut } from 'lucide-react';
+import { Feather, Flame, LogIn, LogOut, Sun } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { formatAuthError } from '../firebase';
 import type { AppRoute } from '../hooks/useRouter';
+import type { PaperStyleOption } from '../types/letter';
 
 interface ReadingRoomLayoutProps {
   showBackToCollection: boolean;
-  isAuthorPreview?: boolean;
   hideComposeButton?: boolean;
+  paperStyle?: PaperStyleOption;
+  onTogglePaperStyle?: () => void;
   onNavigate: (route: AppRoute) => void;
   onToast?: (text: string, tone?: 'neutral' | 'success' | 'error') => void;
   children: React.ReactNode;
@@ -15,17 +17,14 @@ interface ReadingRoomLayoutProps {
 
 export const ReadingRoomLayout: React.FC<ReadingRoomLayoutProps> = ({
   showBackToCollection,
-  isAuthorPreview = false,
   hideComposeButton = false,
+  paperStyle = 'cream',
+  onTogglePaperStyle,
   onNavigate,
   onToast,
   children,
 }) => {
-  const { user, isAdmin, signingIn, signInWithGoogle, signOut } = useFirebase();
-  const isGitHubPages =
-    typeof window !== 'undefined' &&
-    window.location.hostname.endsWith('.github.io');
-  const showDeskLink = !isAuthorPreview && (!isGitHubPages || isAdmin);
+  const { user, signingIn, signInWithGoogle, signOut } = useFirebase();
 
   const handleAuthAction = async () => {
     if (user) {
@@ -46,24 +45,9 @@ export const ReadingRoomLayout: React.FC<ReadingRoomLayoutProps> = ({
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--ps-bg)] text-[var(--ps-text)]">
-      {isAuthorPreview && (
-        <div className="border-b border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] px-4 py-2.5 text-xs text-[var(--ps-text-secondary)]">
-          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
-            <span>Reading Room Preview — how your letters appear when shared.</span>
-            <button
-              type="button"
-              onClick={() => onNavigate({ name: 'desk-home' })}
-              className="font-medium text-[var(--ps-accent)] hover:underline whitespace-nowrap shrink-0"
-            >
-              Return to Writing Desk
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Quiet, Intimate Reading Room Header */}
+      {/* Three-zone Reading Room Header */}
       <header className="border-b border-[var(--ps-border-subtle)] bg-[var(--ps-bg)]">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-6 px-5 py-4 sm:px-8">
           <button
             type="button"
             onClick={() => onNavigate({ name: 'reading-room' })}
@@ -72,12 +56,15 @@ export const ReadingRoomLayout: React.FC<ReadingRoomLayoutProps> = ({
             Postscript
           </button>
 
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+          <nav
+            aria-label="Reading Room navigation"
+            className="flex items-center gap-4 sm:gap-6 shrink-0"
+          >
             {showBackToCollection && (
               <button
                 type="button"
                 onClick={() => onNavigate({ name: 'reading-room' })}
-                className="text-sm text-[var(--ps-text-secondary)] transition-colors hover:text-[var(--ps-accent)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--ps-accent)]"
+                className="text-sm text-[var(--ps-text-secondary)] transition-colors hover:text-[var(--ps-accent)] hover:underline underline-offset-4 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--ps-accent)]"
               >
                 All letters
               </button>
@@ -117,26 +104,52 @@ export const ReadingRoomLayout: React.FC<ReadingRoomLayoutProps> = ({
                 <span>Write a Letter</span>
               </button>
             )}
-          </div>
+          </nav>
         </div>
       </header>
 
       <main className="flex-1">{children}</main>
 
       <footer className="border-t border-[var(--ps-border-subtle)] py-8">
-        <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-4 px-5 text-xs text-[var(--ps-text-muted)] sm:px-8">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-4 px-5 text-xs text-[var(--ps-text-muted)] sm:px-8">
           <span className="font-serif-editorial italic text-sm text-[var(--ps-text-secondary)]">
-            Postscript · A place for words.
+            Postscript · Unc &amp; Neonate
           </span>
-          {showDeskLink && (
+
+          <div className="flex flex-wrap items-center gap-4">
+            {onTogglePaperStyle && (
+              <button
+                type="button"
+                onClick={onTogglePaperStyle}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] px-3 py-1 text-xs text-[var(--ps-text-secondary)] transition-colors hover:border-[var(--ps-accent)] hover:text-[var(--ps-text)] whitespace-nowrap shrink-0"
+                title={
+                  paperStyle === 'dark'
+                    ? 'Switch back to warm cream paper'
+                    : 'Switch to low-glare candlelight paper for night reading'
+                }
+              >
+                {paperStyle === 'dark' ? (
+                  <>
+                    <Sun className="h-3.5 w-3.5 text-[var(--ps-accent)]" />
+                    <span>Cream paper</span>
+                  </>
+                ) : (
+                  <>
+                    <Flame className="h-3.5 w-3.5 text-[var(--ps-accent)]" />
+                    <span>Candlelight paper</span>
+                  </>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => onNavigate({ name: 'desk-home' })}
-              className="text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-text-secondary)]"
+              onClick={() => onNavigate({ name: 'settings' })}
+              className="text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-text-secondary)] whitespace-nowrap shrink-0"
             >
-              Writing Desk
+              Settings
             </button>
-          )}
+          </div>
         </div>
       </footer>
     </div>
