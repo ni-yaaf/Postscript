@@ -35,7 +35,7 @@ import { ensureUniqueSlug, slugify } from './utils/text';
 
 export default function App() {
   const { route, navigate } = useRouter();
-  const { cloudLetters, cloudLoading } = useFirebase();
+  const { cloudLetters, myCloudDrafts, cloudLoading } = useFirebase();
   const initial = useMemo(() => loadInitialData(), []);
 
   const [letters, setLetters] = useState<Letter[]>(initial.letters);
@@ -46,7 +46,13 @@ export default function App() {
   const [publicLetters, setPublicLetters] = useState<PublicLetter[]>([]);
   const [publishTarget, setPublishTarget] = useState<Letter | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [unlocked, setUnlocked] = useState(false);
+  const [unlocked, setUnlocked] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('postscript_gate_unlocked_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const addToast = useCallback(
     (text: string, tone: ToastMessage['tone'] = 'neutral') => {
@@ -341,7 +347,16 @@ export default function App() {
   if (!unlocked) {
     return (
       <>
-        <PasswordGate onUnlock={() => setUnlocked(true)} />
+        <PasswordGate
+          onUnlock={() => {
+            try {
+              sessionStorage.setItem('postscript_gate_unlocked_v1', '1');
+            } catch {
+              // Ignore sessionStorage restrictions
+            }
+            setUnlocked(true);
+          }}
+        />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
     );
@@ -375,7 +390,8 @@ export default function App() {
   if (route.name === 'compose' || route.name === 'compose-edit') {
     const existingCloudLetter =
       route.name === 'compose-edit'
-        ? cloudLetters.find((l) => l.id === route.cloudId)
+        ? cloudLetters.find((l) => l.id === route.cloudId) ||
+          myCloudDrafts.find((l) => l.id === route.cloudId)
         : undefined;
 
     return (

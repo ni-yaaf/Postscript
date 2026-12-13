@@ -35,6 +35,7 @@ interface FirebaseContextValue {
   isAdmin: boolean;
   signingIn: boolean;
   cloudLetters: PublicLetter[];
+  myCloudDrafts: PublicLetter[];
   cloudLoading: boolean;
   signInWithGoogle: () => Promise<User | null>;
   signOut: () => Promise<void>;
@@ -49,6 +50,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
   const [user, setUser] = useState<User | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [cloudLetters, setCloudLetters] = useState<PublicLetter[]>([]);
+  const [myCloudDrafts, setMyCloudDrafts] = useState<PublicLetter[]>([]);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [fatalError, setFatalError] = useState<Error | null>(null);
 
@@ -62,6 +64,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
       setAuthReady(true);
       if (!nextUser) {
         setCloudLetters([]);
+        setMyCloudDrafts([]);
         setCloudLoading(false);
       }
     });
@@ -74,6 +77,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     if (!authReady || !uid || !emailVerified) {
       setCloudLetters([]);
+      setMyCloudDrafts([]);
       setCloudLoading(false);
       return;
     }
@@ -86,7 +90,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
       limit(100)
     );
 
-    const unsubscribe = onSnapshot(
+    const draftsQuery = query(
+      collection(db, path),
+      where('authorUid', '==', uid),
+      limit(50)
+    );
+
+    const unsubLive = onSnapshot(
       liveQuery,
       (snapshot) => {
         const items: PublicLetter[] = [];
@@ -113,7 +123,37 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     );
 
-    return unsubscribe;
+    const unsubDrafts = onSnapshot(
+      draftsQuery,
+      (snapshot) => {
+        const drafts: PublicLetter[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as CloudLetterDoc;
+          if (data.status !== 'published') {
+            drafts.push(cloudDocToPublicLetter(data));
+          }
+        });
+        drafts.sort(
+          (a, b) =>
+            new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        );
+        setMyCloudDrafts(drafts);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (err) {
+          setFatalError(
+            err instanceof Error ? err : new Error(String(err))
+          );
+        }
+      }
+    );
+
+    return () => {
+      unsubLive();
+      unsubDrafts();
+    };
   }, [authReady, uid, emailVerified]);
 
   const signInWithGoogle = useCallback(async (): Promise<User | null> => {
@@ -144,6 +184,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
         isAdmin,
         signingIn,
         cloudLetters,
+        myCloudDrafts,
         cloudLoading,
         signInWithGoogle,
         signOut,

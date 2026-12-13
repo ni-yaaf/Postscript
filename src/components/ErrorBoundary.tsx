@@ -31,7 +31,7 @@ export class ErrorBoundary extends React.Component<
     return {
       hasError: true,
       message: isPerm
-        ? 'Your signed-in Google account does not currently have permission to access these cloud letters.'
+        ? 'This private correspondence is limited to approved Gmail accounts. Ask the owner to add your Gmail in Settings, or sign out and switch accounts.'
         : 'Something unexpected interrupted this page.',
       isPermissionError: isPerm,
     };

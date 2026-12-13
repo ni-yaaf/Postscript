@@ -55,6 +55,7 @@ export interface PublicLetter {
   authorLabel?: string;
   recipientLabel?: string;
   tags?: string[];
+  status?: 'draft' | 'published' | 'unpublished';
   source?: 'static' | 'cloud';
   redditPost: {
     title: string;

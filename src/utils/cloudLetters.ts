@@ -142,6 +142,7 @@ export function cloudDocToPublicLetter(data: CloudLetterDoc): PublicLetter {
     authorLabel: data.authorLabel,
     recipientLabel: data.recipientLabel,
     tags: Array.isArray(data.tags) ? data.tags : [],
+    status: data.status,
     source: 'cloud',
     redditPost: {
       title: data.replyToTitle || '',
@@ -155,9 +156,11 @@ export function cloudDocToPublicLetter(data: CloudLetterDoc): PublicLetter {
   };
 }
 
-export async function publishLetterToCloud(
+async function saveCloudLetter(
   input: PublishCloudLetterInput,
-  user: User
+  user: User,
+  targetStatus: 'draft' | 'published',
+  options?: { customPublishedAt?: Date }
 ): Promise<{ id: string; slug: string }> {
   const safeHtml = clampString(
     sanitizeHtml(input.contentHtml),
@@ -165,13 +168,17 @@ export async function publishLetterToCloud(
   );
   const cleanTitle = clampString(input.title, BLUEPRINT_LIMITS.TITLE_MAX);
   if (!cleanTitle) {
-    throw new Error('Please add a title before publishing your letter.');
+    throw new Error(
+      targetStatus === 'draft'
+        ? 'Please add a title before saving your draft.'
+        : 'Please add a title before publishing your letter.'
+    );
   }
   const words = Math.min(
     BLUEPRINT_LIMITS.WORD_COUNT_MAX,
     Math.max(0, Math.round(countWords(safeHtml, true)))
   );
-  if (words === 0) {
+  if (targetStatus === 'published' && words === 0) {
     throw new Error('Please write a few words before publishing.');
   }
 
@@ -196,12 +203,10 @@ export async function publishLetterToCloud(
       if (data.authorUid === user.uid) {
         existingData = data;
       } else {
-        // Collision with another author's document ID; allocate a fresh ID
         targetId = buildSafeDocumentId();
       }
     }
   } catch {
-    // If doc doesn't exist or read check is rejected for non-owned unpublished doc, allocate fresh ID
     if (!input.id) {
       targetId = buildSafeDocumentId();
     }
@@ -225,7 +230,7 @@ export async function publishLetterToCloud(
     wordCount: words,
     readingTimeMinutes,
     tags: normalizeTags(input.tags),
-    status: 'published' as const,
+    status: targetStatus,
     direction: input.direction,
     authorLabel: cleanAuthor || 'Neonate',
     recipientLabel: cleanRecipient || 'You',
@@ -244,24 +249,39 @@ export async function publishLetterToCloud(
   const docRef = doc(db, pathPrefix, targetId);
 
   if (existingData) {
+    const nextPublishedAt =
+      existingData.publishedAt != null
+        ? existingData.publishedAt
+        : targetStatus === 'published'
+          ? serverTimestamp()
+          : null;
     try {
       await updateDoc(docRef, {
         ...sharedFields,
         updatedAt: serverTimestamp(),
-        publishedAt: existingData.publishedAt || serverTimestamp(),
+        publishedAt: nextPublishedAt,
       });
       return { id: targetId, slug: safeSlug };
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `${pathPrefix}/${targetId}`);
     }
   } else {
+    const customDate = options?.customPublishedAt;
+    const validCustomDate =
+      customDate && !Number.isNaN(customDate.getTime()) && customDate.getTime() <= Date.now()
+        ? Timestamp.fromDate(customDate)
+        : null;
+
     const newDoc: CloudLetterDoc = {
       id: targetId,
       ...sharedFields,
       authorUid: user.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-      publishedAt: serverTimestamp(),
+      publishedAt:
+        targetStatus === 'published'
+          ? validCustomDate || serverTimestamp()
+          : null,
     };
     try {
       await setDoc(docRef, newDoc);
@@ -270,6 +290,66 @@ export async function publishLetterToCloud(
       handleFirestoreError(error, OperationType.CREATE, `${pathPrefix}/${targetId}`);
     }
   }
+}
+
+export async function publishLetterToCloud(
+  input: PublishCloudLetterInput,
+  user: User
+): Promise<{ id: string; slug: string }> {
+  return saveCloudLetter(input, user, 'published');
+}
+
+export async function saveCloudDraft(
+  input: PublishCloudLetterInput,
+  user: User
+): Promise<{ id: string; slug: string }> {
+  return saveCloudLetter(input, user, 'draft');
+}
+
+export async function importArchiveLettersToCloud(
+  archiveLetters: PublicLetter[],
+  existingCloudSlugs: Set<string>,
+  adminUser: User
+): Promise<number> {
+  let importedCount = 0;
+  for (const item of archiveLetters) {
+    if (existingCloudSlugs.has(item.slug)) continue;
+    const safeId = buildSafeDocumentId(`archive_${item.slug}`);
+    const parsedDate = Date.parse(item.publishedAt);
+    const customPublishedAt = !Number.isNaN(parsedDate)
+      ? new Date(parsedDate)
+      : undefined;
+
+    const replyMeta = [
+      item.redditPost?.subreddit || '',
+      item.redditPost?.postDate || '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    await saveCloudLetter(
+      {
+        id: safeId,
+        slug: item.slug,
+        title: item.title,
+        subtitle: item.subtitle,
+        contentHtml: item.contentHtml,
+        tags: item.tags || [],
+        direction: item.direction || 'to-neonate',
+        authorLabel: item.authorLabel || 'Postscript',
+        recipientLabel: item.recipientLabel || 'Neonate',
+        replyToTitle: item.redditPost?.title || '',
+        replyToMeta: replyMeta,
+        replyToUrl: item.redditPost?.url || '',
+        replyToContent: item.redditPost?.content || '',
+      },
+      adminUser,
+      'published',
+      { customPublishedAt }
+    );
+    importedCount += 1;
+  }
+  return importedCount;
 }
 
 export async function unpublishCloudLetter(letterId: string): Promise<void> {
@@ -317,7 +397,7 @@ export async function saveAccessConfig(
   ).slice(0, BLUEPRINT_LIMITS.ALLOWED_EMAILS_MAX);
 
   const payload: AccessConfigDoc = {
-    restrictToAllowlist,
+    restrictToAllowlist: true,
     allowedEmails: cleanedEmails,
     updatedByUid: adminUid,
     updatedAt: serverTimestamp(),

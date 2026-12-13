@@ -32,14 +32,12 @@ service cloud.firestore {
 
     function isAllowedCorrespondent() {
       return isAdmin() || (
-        isVerifiedUser() && (
-          !exists(/databases/$(database)/documents/config/access) ||
-          get(/databases/$(database)/documents/config/access).data.restrictToAllowlist != true ||
-          (
-            request.auth.token.email is string &&
-            request.auth.token.email.lower() in get(/databases/$(database)/documents/config/access).data.allowedEmails
-          )
-        )
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/config/access) &&
+        get(/databases/$(database)/documents/config/access).data.restrictToAllowlist == true &&
+        get(/databases/$(database)/documents/config/access).data.allowedEmails is list &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() in get(/databases/$(database)/documents/config/access).data.allowedEmails
       );
     }
 
@@ -94,7 +92,7 @@ service cloud.firestore {
       data.keys().hasOnly([
         'restrictToAllowlist', 'allowedEmails', 'updatedByUid', 'updatedAt'
       ]) &&
-      data.restrictToAllowlist is bool &&
+      data.restrictToAllowlist == true &&
       data.allowedEmails is list &&
       data.allowedEmails.size() <= 10 &&
       (data.allowedEmails.size() == 0 || (data.allowedEmails[0] is string && data.allowedEmails[0].size() <= 120)) &&
@@ -123,7 +121,10 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          (incoming().status == 'published' && incoming().publishedAt == request.time) ||
+          (incoming().status == 'published' && (
+            incoming().publishedAt == request.time ||
+            (isAdmin() && incoming().publishedAt is timestamp && incoming().publishedAt <= request.time)
+          )) ||
           (incoming().status == 'draft' && incoming().publishedAt == null)
         );
 

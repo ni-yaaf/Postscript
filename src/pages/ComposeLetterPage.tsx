@@ -1,15 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
   Copy,
   Minimize2,
+  Save,
   Send,
+  Trash2,
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { formatAuthError } from '../firebase';
 import type { AppRoute } from '../hooks/useRouter';
-import type { AppSettings, LetterDirection, PublicLetter } from '../types/letter';
+import type {
+  AppSettings,
+  LetterDirection,
+  PublicLetter,
+} from '../types/letter';
+import { ConfirmModal } from '../components/ConfirmModal';
 import {
   BotanicalSprig,
   NotebookDivider,
@@ -17,9 +24,17 @@ import {
   WaxSealMark,
 } from '../components/Ornament';
 import { RichTextEditor } from '../components/RichTextEditor';
-import { publishLetterToCloud } from '../utils/cloudLetters';
+import {
+  deleteCloudLetter,
+  publishLetterToCloud,
+  saveCloudDraft,
+} from '../utils/cloudLetters';
 import { buildPublicShareUrl } from '../utils/publishing';
-import { countWords, estimateReadingTime, formatReadableDate } from '../utils/text';
+import {
+  countWords,
+  estimateReadingTime,
+  formatReadableDate,
+} from '../utils/text';
 
 const PEN_NAME_KEY = 'postscript_compose_pen_name';
 const COMPOSE_DRAFT_KEY = 'postscript_compose_draft_v1';
@@ -39,9 +54,16 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
   onNavigate,
   onToast,
 }) => {
-  const { user, isAdmin, signingIn, signInWithGoogle } = useFirebase();
+  const { authReady, user, isAdmin, signingIn, signInWithGoogle } =
+    useFirebase();
 
   const isEditing = Boolean(existingCloudLetter);
+  const isEditingPublished = existingCloudLetter?.status === 'published';
+
+  const [cloudId, setCloudId] = useState<string | undefined>(
+    existingCloudLetter?.id
+  );
+  const [directionManuallySet, setDirectionManuallySet] = useState(false);
 
   const [direction, setDirection] = useState<LetterDirection>(() => {
     if (existingCloudLetter?.direction) return existingCloudLetter.direction;
@@ -64,6 +86,27 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
     }
     return isAdmin ? settings.recipientLabel || 'Neonate' : 'You';
   });
+
+  // Automatically orient direction and labels once Firebase auth state resolves
+  const initializedAuthRole = useRef(false);
+  useEffect(() => {
+    if (!authReady || isEditing || directionManuallySet) return;
+    if (initializedAuthRole.current && !user) return;
+    initializedAuthRole.current = true;
+    if (isAdmin) {
+      setDirection('to-neonate');
+      setAuthorLabel('Postscript');
+      setRecipientLabel(settings.recipientLabel || 'Neonate');
+    } else {
+      setDirection('from-neonate');
+      setRecipientLabel('You');
+      try {
+        setAuthorLabel(localStorage.getItem(PEN_NAME_KEY) || 'Neonate');
+      } catch {
+        setAuthorLabel('Neonate');
+      }
+    }
+  }, [authReady, user, isAdmin, isEditing, directionManuallySet, settings.recipientLabel]);
 
   const [title, setTitle] = useState<string>(() => {
     if (existingCloudLetter) return existingCloudLetter.title;
@@ -114,7 +157,10 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
       ''
   );
   const [distractionFree, setDistractionFree] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [publishedResult, setPublishedResult] = useState<{
     id: string;
     slug: string;
@@ -122,9 +168,9 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
   } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Save draft quietly to localStorage while composing a new letter
+  // Save draft quietly to localStorage while composing a brand-new letter
   useEffect(() => {
-    if (isEditing || publishedResult) return;
+    if (isEditing || cloudId || publishedResult) return;
     const timer = window.setTimeout(() => {
       try {
         localStorage.setItem(
@@ -136,7 +182,7 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
       }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [title, subtitle, contentHtml, isEditing, publishedResult]);
+  }, [title, subtitle, contentHtml, isEditing, cloudId, publishedResult]);
 
   useEffect(() => {
     if (!isAdmin && authorLabel.trim()) {
@@ -148,21 +194,88 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
     }
   }, [authorLabel, isAdmin]);
 
-  const handleDirectionChange = (nextDir: LetterDirection) => {
-    setDirection(nextDir);
-    if (nextDir === 'from-neonate') {
-      setAuthorLabel((prev) =>
-        prev === 'Postscript' || !prev.trim() ? 'Neonate' : prev
-      );
-      setRecipientLabel('You');
-    } else {
+  const handleToggleDirection = () => {
+    setDirectionManuallySet(true);
+    if (direction === 'from-neonate') {
+      setDirection('to-neonate');
       setAuthorLabel('Postscript');
       setRecipientLabel(settings.recipientLabel || 'Neonate');
+    } else {
+      setDirection('from-neonate');
+      setRecipientLabel('You');
+      try {
+        setAuthorLabel(localStorage.getItem(PEN_NAME_KEY) || 'Neonate');
+      } catch {
+        setAuthorLabel('Neonate');
+      }
     }
   };
 
   const words = countWords(contentHtml, true);
   const readingMins = estimateReadingTime(words);
+
+  const buildPayload = () => ({
+    id: cloudId || existingCloudLetter?.id,
+    slug: existingCloudLetter?.slug || title,
+    title,
+    subtitle,
+    contentHtml,
+    tags: existingCloudLetter?.tags || [],
+    direction,
+    authorLabel:
+      authorLabel.trim() ||
+      (direction === 'from-neonate' ? 'Neonate' : 'Postscript'),
+    recipientLabel:
+      recipientLabel.trim() ||
+      (direction === 'from-neonate' ? 'You' : 'Neonate'),
+    replyToTitle: replyTitle.trim(),
+    replyToMeta: existingCloudLetter?.redditPost.subreddit || '',
+    replyToUrl: existingCloudLetter?.redditPost.url || '',
+    replyToContent: existingCloudLetter?.redditPost.content || '',
+  });
+
+  const handleSaveCloudDraft = async () => {
+    if (!title.trim()) {
+      onToast('Please add a title before saving a cloud draft.', 'error');
+      return;
+    }
+
+    setSavingDraft(true);
+    try {
+      let activeUser = user;
+      if (!activeUser) {
+        activeUser = await signInWithGoogle();
+      }
+      if (!activeUser) {
+        onToast('Sign in with Google to save your draft to the cloud.', 'neutral');
+        return;
+      }
+
+      const result = await saveCloudDraft(buildPayload(), activeUser);
+      setCloudId(result.id);
+      try {
+        localStorage.removeItem(COMPOSE_DRAFT_KEY);
+      } catch {
+        // Ignore
+      }
+      onToast('Draft saved privately to your cloud account.', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      const friendly = formatAuthError(err);
+      if (friendly) {
+        onToast(friendly, 'error');
+      } else {
+        onToast(
+          msg && !msg.startsWith('{')
+            ? msg
+            : 'Could not save draft right now.',
+          'error'
+        );
+      }
+    } finally {
+      setSavingDraft(false);
+    }
+  };
 
   const handlePublish = async () => {
     if (!title.trim()) {
@@ -185,31 +298,12 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
         return;
       }
 
-      const result = await publishLetterToCloud(
-        {
-          id: existingCloudLetter?.id,
-          slug: existingCloudLetter?.slug || title,
-          title,
-          subtitle,
-          contentHtml,
-          tags: existingCloudLetter?.tags || [],
-          direction,
-          authorLabel: authorLabel.trim() || (direction === 'from-neonate' ? 'Neonate' : 'Postscript'),
-          recipientLabel: recipientLabel.trim() || (direction === 'from-neonate' ? 'You' : 'Neonate'),
-          replyToTitle: replyTitle.trim(),
-          replyToMeta: existingCloudLetter?.redditPost.subreddit || '',
-          replyToUrl: existingCloudLetter?.redditPost.url || '',
-          replyToContent: existingCloudLetter?.redditPost.content || '',
-        },
-        activeUser
-      );
+      const result = await publishLetterToCloud(buildPayload(), activeUser);
 
-      if (!isEditing) {
-        try {
-          localStorage.removeItem(COMPOSE_DRAFT_KEY);
-        } catch {
-          // Ignore
-        }
+      try {
+        localStorage.removeItem(COMPOSE_DRAFT_KEY);
+      } catch {
+        // Ignore
       }
 
       setPublishedResult({
@@ -218,7 +312,7 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
         title: title.trim(),
       });
       onToast(
-        isEditing
+        isEditingPublished
           ? 'Your letter was updated in the Reading Room.'
           : 'Your letter is sealed and live in the Reading Room!',
         'success'
@@ -249,6 +343,22 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
     }
   };
 
+  const handleConfirmDelete = async () => {
+    const targetId = cloudId || existingCloudLetter?.id;
+    if (!targetId) return;
+    setDeleting(true);
+    try {
+      await deleteCloudLetter(targetId);
+      setConfirmDelete(false);
+      onToast('Letter deleted.', 'neutral');
+      onNavigate({ name: 'reading-room' });
+    } catch {
+      onToast('Could not delete right now.', 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   if (publishedResult) {
     const shareUrl = buildPublicShareUrl(
       publishedResult.slug,
@@ -270,7 +380,7 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
         <div className="envelope-card animate-letter-unfold rounded-xl px-8 py-12 text-center">
           <WaxSealMark className="mx-auto mb-4 h-10 w-10 text-[var(--ps-seal)]" />
           <p className="font-handwritten text-2xl text-[var(--ps-sheet-accent)]">
-            {isEditing ? 'Letter updated' : 'Sealed & sent'}
+            {isEditingPublished ? 'Letter updated' : 'Sealed & sent'}
           </p>
           <h1 className="mt-1 font-serif-editorial text-4xl font-medium text-[var(--ps-sheet-ink)] [text-wrap:balance]">
             {publishedResult.title}
@@ -380,21 +490,46 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
           <span>Back to Reading Room</span>
         </button>
 
-        <button
-          type="button"
-          onClick={handlePublish}
-          disabled={publishing || signingIn}
-          className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[var(--ps-seal)] px-5 py-2 text-sm font-medium text-[#FAF4E9] transition-opacity hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0"
-        >
-          <Send className="h-4 w-4" />
-          <span>
-            {publishing || signingIn
-              ? 'Publishing…'
-              : isEditing
-                ? 'Save & Update'
-                : 'Publish Letter'}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {(cloudId || existingCloudLetter?.id) && (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] px-3 py-2 text-xs font-medium text-[var(--ps-text-secondary)] hover:text-[var(--ps-danger)] whitespace-nowrap shrink-0"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete</span>
+            </button>
+          )}
+
+          {!isEditingPublished && (
+            <button
+              type="button"
+              onClick={handleSaveCloudDraft}
+              disabled={savingDraft || publishing || signingIn}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] bg-[var(--ps-surface)] px-4 py-2 text-xs font-medium text-[var(--ps-text)] hover:border-[var(--ps-accent)] disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <Save className="h-3.5 w-3.5 text-[var(--ps-accent)]" />
+              <span>{savingDraft ? 'Saving…' : 'Save Draft'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handlePublish}
+            disabled={publishing || savingDraft || signingIn}
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[var(--ps-seal)] px-5 py-2 text-sm font-medium text-[#FAF4E9] transition-opacity hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <Send className="h-4 w-4" />
+            <span>
+              {publishing || signingIn
+                ? 'Publishing…'
+                : isEditingPublished
+                  ? 'Save & Update'
+                  : 'Publish Letter'}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Main Stationery Sheet */}
@@ -411,50 +546,55 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
           <PostmarkStamp dateText={todayIso} className="hidden sm:inline-flex" />
         </div>
 
-        {/* Simple correspondence direction & pen name bar */}
+        {/* Quiet sender & recipient signature bar */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-y border-[var(--ps-sheet-border)] py-3 text-xs">
-          <div className="inline-flex rounded-lg bg-[var(--ps-sheet-slip)] p-1">
-            <button
-              type="button"
-              onClick={() => handleDirectionChange('from-neonate')}
-              className={`rounded-md px-3 py-1 font-medium transition-colors whitespace-nowrap ${
-                direction === 'from-neonate'
-                  ? 'bg-[var(--ps-sheet-bg)] text-[var(--ps-sheet-accent)] shadow-sm'
-                  : 'text-[var(--ps-sheet-muted)] hover:text-[var(--ps-sheet-ink)]'
-              }`}
-            >
-              Sending to You
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDirectionChange('to-neonate')}
-              className={`rounded-md px-3 py-1 font-medium transition-colors whitespace-nowrap ${
-                direction === 'to-neonate'
-                  ? 'bg-[var(--ps-sheet-bg)] text-[var(--ps-sheet-accent)] shadow-sm'
-                  : 'text-[var(--ps-sheet-muted)] hover:text-[var(--ps-sheet-ink)]'
-              }`}
-            >
-              For {settings.recipientLabel || 'Neonate'}
-            </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="compose-recipient-label"
+                className="text-[var(--ps-sheet-muted)]"
+              >
+                To:
+              </label>
+              <input
+                id="compose-recipient-label"
+                type="text"
+                maxLength={50}
+                value={recipientLabel}
+                onChange={(e) => setRecipientLabel(e.target.value)}
+                placeholder="You"
+                className="w-28 rounded-md border border-[var(--ps-sheet-border)] bg-[var(--ps-sheet-bg)] px-2.5 py-1 text-xs text-[var(--ps-sheet-ink)] focus:border-[var(--ps-sheet-accent)] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="compose-author-label"
+                className="text-[var(--ps-sheet-muted)]"
+              >
+                From:
+              </label>
+              <input
+                id="compose-author-label"
+                type="text"
+                maxLength={50}
+                value={authorLabel}
+                onChange={(e) => setAuthorLabel(e.target.value)}
+                placeholder="Your name"
+                className="w-28 rounded-md border border-[var(--ps-sheet-border)] bg-[var(--ps-sheet-bg)] px-2.5 py-1 text-xs text-[var(--ps-sheet-ink)] focus:border-[var(--ps-sheet-accent)] focus:outline-none"
+              />
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <label
-              htmlFor="compose-author-label"
-              className="text-[var(--ps-sheet-muted)]"
-            >
-              Signed by:
-            </label>
-            <input
-              id="compose-author-label"
-              type="text"
-              maxLength={50}
-              value={authorLabel}
-              onChange={(e) => setAuthorLabel(e.target.value)}
-              placeholder="Your name"
-              className="w-32 rounded-md border border-[var(--ps-sheet-border)] bg-[var(--ps-sheet-bg)] px-2.5 py-1 text-xs text-[var(--ps-sheet-ink)] focus:border-[var(--ps-sheet-accent)] focus:outline-none"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={handleToggleDirection}
+            className="text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline whitespace-nowrap shrink-0"
+          >
+            {direction === 'from-neonate'
+              ? 'Switch to From Postscript'
+              : `Switch to From ${settings.recipientLabel || 'Neonate'}`}
+          </button>
         </div>
 
         <div className="mt-6">
@@ -514,14 +654,14 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
           <button
             type="button"
             onClick={handlePublish}
-            disabled={publishing || signingIn}
+            disabled={publishing || savingDraft || signingIn}
             className="inline-flex min-h-[44px] items-center gap-2.5 rounded-lg bg-[var(--ps-seal)] px-6 py-2.5 text-sm font-medium text-[#FAF4E9] transition-opacity hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <WaxSealMark className="h-5 w-5" />
             <span>
               {publishing || signingIn
                 ? 'Sealing & publishing…'
-                : isEditing
+                : isEditingPublished
                   ? 'Save & Update Letter'
                   : 'Publish Letter in One Click'}
             </span>
@@ -530,11 +670,21 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
 
         {!user && (
           <p className="mt-3 text-right text-xs text-[var(--ps-sheet-muted)]">
-            Clicking Publish will ask you to sign in with Google once so your
-            letter can be sent straight to the Reading Room.
+            Clicking Publish or Save Draft will ask you to sign in with Google
+            once so your letter stays synced privately.
           </p>
         )}
       </article>
+
+      <ConfirmModal
+        open={confirmDelete}
+        title="Delete this letter permanently?"
+        description={`"${title || 'Untitled Letter'}" will be permanently erased from cloud storage.`}
+        confirmLabel={deleting ? 'Deleting…' : 'Delete Permanently'}
+        destructive
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 };

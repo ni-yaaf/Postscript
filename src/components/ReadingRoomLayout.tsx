@@ -21,7 +21,11 @@ export const ReadingRoomLayout: React.FC<ReadingRoomLayoutProps> = ({
   onToast,
   children,
 }) => {
-  const { user, signingIn, signInWithGoogle, signOut } = useFirebase();
+  const { user, isAdmin, signingIn, signInWithGoogle, signOut } = useFirebase();
+  const isGitHubPages =
+    typeof window !== 'undefined' &&
+    window.location.hostname.endsWith('.github.io');
+  const showDeskLink = !isAuthorPreview && (!isGitHubPages || isAdmin);
 
   const handleAuthAction = async () => {
     if (user) {
@@ -124,7 +128,7 @@ export const ReadingRoomLayout: React.FC<ReadingRoomLayoutProps> = ({
           <span className="font-serif-editorial italic text-sm text-[var(--ps-text-secondary)]">
             Postscript · A place for words.
           </span>
-          {!isAuthorPreview && (
+          {showDeskLink && (
             <button
               type="button"
               onClick={() => onNavigate({ name: 'desk-home' })}

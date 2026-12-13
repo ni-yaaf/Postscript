@@ -41,6 +41,8 @@ const REQUIRED_LETTER_KEYS = [
 
 const SERVER_TIME_SENTINEL = '__SERVER_TIME__';
 
+const ALLOWED_TEST_EMAILS = ['neonate@example.com'];
+
 function validateLetterCreate(
   auth: SimAuth | null,
   letterId: string,
@@ -48,6 +50,12 @@ function validateLetterCreate(
 ): ValidationResult {
   if (!auth || !auth.emailVerified) {
     return { allowed: false, reason: 'Unauthenticated or unverified email' };
+  }
+  const isOwner = auth.email.toLowerCase() === ADMIN_EMAIL;
+  const isAllowed =
+    isOwner || ALLOWED_TEST_EMAILS.includes(auth.email.toLowerCase());
+  if (!isAllowed) {
+    return { allowed: false, reason: 'Email not in fail-closed allowlist' };
   }
   if (!VALID_ID_RE.test(letterId)) {
     return { allowed: false, reason: 'Invalid letterId path variable' };
@@ -95,8 +103,14 @@ function validateLetterCreate(
   ) {
     return { allowed: false, reason: 'Client timestamp forgery rejected' };
   }
-  if (payload.status === 'published' && payload.publishedAt !== SERVER_TIME_SENTINEL) {
-    return { allowed: false, reason: 'Published timestamp must equal request.time' };
+  if (payload.status === 'published') {
+    const validAdminTimestamp =
+      isOwner &&
+      payload.publishedAt instanceof Date &&
+      payload.publishedAt.getTime() <= Date.now();
+    if (payload.publishedAt !== SERVER_TIME_SENTINEL && !validAdminTimestamp) {
+      return { allowed: false, reason: 'Published timestamp must equal request.time' };
+    }
   }
   return { allowed: true };
 }

@@ -28,10 +28,7 @@ import {
   parseAndValidateBackupJson,
   type ParsedImportResult,
 } from '../utils/storage';
-import {
-  createPublicationZipBlob,
-  triggerDownload,
-} from '../utils/publishing';
+import { triggerDownload } from '../utils/publishing';
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -63,47 +60,37 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     useState<ParsedImportResult | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
 
-  // Admin cloud access allowlist state
-  const [restrictToAllowlist, setRestrictToAllowlist] = useState(false);
+  // Admin cloud access allowlist state (fail-closed: always enforced)
   const [allowedEmails, setAllowedEmails] = useState<string[]>([]);
   const [newAllowedEmail, setNewAllowedEmail] = useState('');
   const [savingAccess, setSavingAccess] = useState(false);
-  const [loadingAccess, setLoadingAccess] = useState(false);
 
   useEffect(() => {
     if (!isAdmin) return;
     let cancelled = false;
-    setLoadingAccess(true);
     loadAccessConfig()
       .then((cfg) => {
         if (cancelled || !cfg) return;
-        setRestrictToAllowlist(Boolean(cfg.restrictToAllowlist));
         setAllowedEmails(
           Array.isArray(cfg.allowedEmails) ? cfg.allowedEmails : []
         );
       })
       .catch(() => {
         // Admin config optional before first save
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingAccess(false);
       });
     return () => {
       cancelled = true;
     };
   }, [isAdmin]);
 
-  const handleSaveAccess = async (
-    nextRestrict: boolean,
-    nextEmails: string[]
-  ) => {
+  const handleSaveAccess = async (nextEmails: string[]) => {
     if (!user || !isAdmin) return;
     setSavingAccess(true);
     try {
-      await saveAccessConfig(nextRestrict, nextEmails, user.uid);
-      onToast('Cloud access settings updated.', 'success');
+      await saveAccessConfig(true, nextEmails, user.uid);
+      onToast('Approved Gmail list updated.', 'success');
     } catch {
-      onToast('Could not save cloud access settings.', 'error');
+      onToast('Could not save approved Gmail list.', 'error');
     } finally {
       setSavingAccess(false);
     }
@@ -127,18 +114,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     const next = [...allowedEmails, cleaned];
     setAllowedEmails(next);
     setNewAllowedEmail('');
-    await handleSaveAccess(restrictToAllowlist, next);
+    await handleSaveAccess(next);
   };
 
   const handleRemoveAllowedEmail = async (email: string) => {
     const next = allowedEmails.filter((e) => e !== email);
     setAllowedEmails(next);
-    await handleSaveAccess(restrictToAllowlist, next);
-  };
-
-  const handleToggleRestrict = async (checked: boolean) => {
-    setRestrictToAllowlist(checked);
-    await handleSaveAccess(checked, allowedEmails);
+    await handleSaveAccess(next);
   };
 
   const handleAddTag = (e: React.FormEvent) => {
@@ -170,26 +152,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       'application/json;charset=utf-8'
     );
     onToast('Full notebook JSON backup downloaded.', 'success');
-  };
-
-  const handleDownloadFullPackage = async () => {
-    try {
-      const { blob, summary } = await createPublicationZipBlob(letters, {
-        recipientLabel: settings.recipientLabel,
-        paperStyle: settings.paperStyle,
-        showDropCaps: settings.showDropCaps,
-      });
-      const stamp = new Date().toISOString().slice(0, 10);
-      triggerDownload(blob, `postscript-public-site-${stamp}.zip`);
-      onToast(
-        `Publication package downloaded (${summary.includedLetters.length} public letter${
-          summary.includedLetters.length === 1 ? '' : 's'
-        }).`,
-        'success'
-      );
-    } catch {
-      onToast('Could not build publication package.', 'error');
-    }
   };
 
   const handleFileSelected = async (
@@ -276,30 +238,24 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
           {isAdmin && (
             <div className="mt-6 border-t border-[var(--ps-border-subtle)] pt-5">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-start gap-2.5">
-                  <ShieldCheck className="mt-0.5 h-4 w-4 text-[var(--ps-accent)] shrink-0" />
-                  <div>
-                    <p className="text-sm font-medium text-[var(--ps-text)]">
-                      Restrict cloud letters to approved Google emails
-                    </p>
-                    <p className="text-xs text-[var(--ps-text-muted)]">
-                      Optional extra lock. When enabled, only you and emails
-                      listed below can read or publish cloud letters.
-                    </p>
-                  </div>
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="mt-0.5 h-4 w-4 text-[var(--ps-accent)] shrink-0" />
+                <div>
+                  <p className="text-sm font-medium text-[var(--ps-text)]">
+                    Private two-person lock (enforced)
+                  </p>
+                  <p className="text-xs text-[var(--ps-text-muted)]">
+                    Only your account (<strong>{user?.email}</strong>) and the
+                    Gmail address(es) added below can read or publish cloud
+                    letters. Everyone else is blocked automatically.
+                  </p>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={restrictToAllowlist}
-                  disabled={loadingAccess || savingAccess}
-                  onChange={(e) => handleToggleRestrict(e.target.checked)}
-                  aria-label="Restrict cloud letters to approved Google emails"
-                  className="h-4 w-4 accent-[var(--ps-accent)]"
-                />
               </div>
 
               <div className="mt-4 flex flex-wrap gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] px-2.5 py-1 text-xs text-[var(--ps-accent)]">
+                  <span>{user?.email} (Owner)</span>
+                </span>
                 {allowedEmails.map((email) => (
                   <span
                     key={email}
@@ -323,7 +279,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   type="email"
                   value={newAllowedEmail}
                   onChange={(e) => setNewAllowedEmail(e.target.value)}
-                  placeholder="Add her Gmail address…"
+                  placeholder="Enter her Gmail address…"
                   className="min-h-[38px] flex-1 max-w-xs rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg)] px-3 text-sm text-[var(--ps-text)] focus:border-[var(--ps-accent)] focus:outline-none"
                 />
                 <button
@@ -332,7 +288,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] px-3.5 text-xs font-medium text-[var(--ps-text)] hover:bg-[var(--ps-bg-secondary)] disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Add Email</span>
+                  <span>Add Her Gmail</span>
                 </button>
               </form>
             </div>
@@ -676,15 +632,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             >
               <Upload className="h-3.5 w-3.5" />
               <span>Import JSON Backup</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDownloadFullPackage}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--ps-border)] px-4 py-2 text-xs font-medium text-[var(--ps-text-secondary)] hover:text-[var(--ps-text)]"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>Download Static Package (.zip)</span>
             </button>
 
             <input

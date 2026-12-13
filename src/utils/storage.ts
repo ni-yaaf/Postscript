@@ -76,95 +76,6 @@ export function createEmptyLetter(partial?: Partial<Letter>): Letter {
   };
 }
 
-function getStarterDrafts(): { letters: Letter[]; passages: FavouritePassage[] } {
-  const now = Date.now();
-  const twoDaysAgo = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
-  const yesterday = new Date(now - 1 * 24 * 60 * 60 * 1000).toISOString();
-
-  const letterOneId = 'starter-draft-quiet-hours';
-  const letterTwoId = 'starter-draft-small-observances';
-
-  const letters: Letter[] = [
-    {
-      id: letterOneId,
-      title: 'On Midnight Tea and the Art of Not Rushing',
-      subtitle: 'A long reply that refused to fit inside a comment box',
-      slug: 'on-midnight-tea-and-the-art-of-not-rushing',
-      contentHtml:
-        '<p>I read what you wrote three times before I even reached for the keyboard, mostly because the best parts of it were tucked quietly between the lines—the way you always do when you are trying not to make a fuss about something that actually mattered quite a bit to you.</p>' +
-        '<blockquote>There is a peculiar kindness in allowing someone to take their time arriving at an answer, without tapping your foot at the door.</blockquote>' +
-        '<p>People on the internet speak in sprints. Everyone wants to deliver a verdict in two sentences and move on to the next window. Reading your post felt like stepping out of a noisy train station into a small, warm bookshop where nobody asks what you are buying.</p>' +
-        '<h2>Three things I noticed while reading</h2>' +
-        '<ul><li><p>You always apologize right before you say the most perceptive thing in the entire paragraph.</p></li><li><p>Even when you are tired, your metaphors still have a dry little grin hiding in the corner.</p></li><li><p>You underestimate how rare it is to notice small details and remember them a month later.</p></li></ul>' +
-        '<p>So here is a whole page instead of a hasty reply. Put the kettle on, read it whenever the house goes quiet, and never feel obliged to answer in kind.</p>',
-      tags: ['Reflection', 'Appreciation'],
-      createdAt: twoDaysAgo,
-      updatedAt: yesterday,
-      status: 'draft',
-      redditPost: {
-        title: 'Does anyone else feel like the quietest hours after midnight are the only honest ones?',
-        username: 'neonate',
-        subreddit: 'CasualConversation',
-        url: '',
-        postDate: 'November 2026',
-        content:
-          'Not in a dramatic way—I just notice how differently everyone writes once the rush of the afternoon fades. Even small errands feel like distant folklore after midnight.',
-        imageUrl: '',
-      },
-      publication: {
-        publishedAt: null,
-        lastPackagedAt: null,
-        verifiedLiveAt: null,
-        previouslyPublishedSlug: null,
-      },
-    },
-    {
-      id: letterTwoId,
-      title: 'A Field Note on Overthinking Tuesday',
-      subtitle: 'Notes on small absurdities and why they matter',
-      slug: 'a-field-note-on-overthinking-tuesday',
-      contentHtml:
-        '<p>If memory serves, you once claimed that Tuesdays have no natural personality of their own—that Monday has its drama, Wednesday has its symmetry, Friday has its relief, and Tuesday merely stands in the hallway holding a lukewarm mug.</p>' +
-        '<p>I would like to submit a polite objection. Most of the finest conversations begin on unremarkable days when nobody expected anything grand to happen.</p>' +
-        '<p>Keep this as a small reminder whenever a week feels stubbornly ordinary: ordinary days are where most of life actually happens, and you are unusually good at making them worth remembering.</p>',
-      tags: ['Humour', 'Friendship'],
-      createdAt: twoDaysAgo,
-      updatedAt: twoDaysAgo,
-      status: 'draft',
-      redditPost: {
-        title: 'Unpopular opinion: Tuesday is the beige wallpaper of the calendar',
-        username: 'neonate',
-        subreddit: 'Lighthearted',
-        url: '',
-        postDate: 'November 2026',
-        content:
-          'Monday has adrenaline, Friday has optimism, and Tuesday is just there to hold the shelf up.',
-        imageUrl: '',
-      },
-      publication: {
-        publishedAt: null,
-        lastPackagedAt: null,
-        verifiedLiveAt: null,
-        previouslyPublishedSlug: null,
-      },
-    },
-  ];
-
-  const passages: FavouritePassage[] = [
-    {
-      id: 'starter-passage-1',
-      letterId: letterOneId,
-      letterTitle: 'On Midnight Tea and the Art of Not Rushing',
-      passageText:
-        'Reading your post felt like stepping out of a noisy train station into a small, warm bookshop where nobody asks what you are buying.',
-      note: 'A line to keep close when writing feels rushed.',
-      savedAt: yesterday,
-    },
-  ];
-
-  return { letters, passages };
-}
-
 const VALID_STATUSES: PublicationStatus[] = [
   'draft',
   'ready',
@@ -318,14 +229,13 @@ export function loadInitialData(): {
   try {
     const initialized = localStorage.getItem(KEYS.INITIALIZED);
     if (!initialized) {
-      const starter = getStarterDrafts();
-      localStorage.setItem(KEYS.LETTERS, JSON.stringify(starter.letters));
-      localStorage.setItem(KEYS.PASSAGES, JSON.stringify(starter.passages));
+      localStorage.setItem(KEYS.LETTERS, JSON.stringify([]));
+      localStorage.setItem(KEYS.PASSAGES, JSON.stringify([]));
       localStorage.setItem(KEYS.SETTINGS, JSON.stringify(DEFAULT_SETTINGS));
       localStorage.setItem(KEYS.INITIALIZED, 'true');
       return {
-        letters: starter.letters,
-        passages: starter.passages,
+        letters: [],
+        passages: [],
         settings: { ...DEFAULT_SETTINGS },
         storageError: null,
       };

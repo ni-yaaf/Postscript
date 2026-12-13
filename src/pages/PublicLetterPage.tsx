@@ -21,8 +21,9 @@ import {
   PostmarkStamp,
   WaxSealMark,
 } from '../components/Ornament';
-import { unpublishCloudLetter } from '../utils/cloudLetters';
+import { deleteCloudLetter, unpublishCloudLetter } from '../utils/cloudLetters';
 import { buildPublicShareUrl } from '../utils/publishing';
+import { markSlugRead } from '../utils/readState';
 import { sanitizeExternalUrl, sanitizeHtml } from '../utils/sanitize';
 import { formatReadableDate } from '../utils/text';
 
@@ -53,9 +54,14 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
   const [imageBroken, setImageBroken] = useState(false);
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!letter) return;
+    if (opened) {
+      markSlugRead(letter.slug);
+    }
     const prevTitle = document.title;
     document.title = `${letter.title} — Postscript`;
     const metaDesc = document.querySelector('meta[name="description"]');
@@ -65,7 +71,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
       document.title = prevTitle;
       if (metaDesc && prevDesc) metaDesc.setAttribute('content', prevDesc);
     };
-  }, [letter]);
+  }, [letter, opened]);
 
   if (!letter) {
     return (
@@ -102,6 +108,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
 
   const handleOpenEnvelope = () => {
     setOpened(true);
+    markSlugRead(letter.slug);
     try {
       sessionStorage.setItem(`ps_opened_${letter.slug}`, '1');
     } catch {
@@ -172,12 +179,27 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
     try {
       await unpublishCloudLetter(letter.id);
       setConfirmUnpublish(false);
-      onToast('Letter removed from the Reading Room.', 'neutral');
+      onToast('Letter moved out of the Reading Room.', 'neutral');
       onNavigate({ name: 'reading-room' });
     } catch {
       onToast('Could not unpublish this letter right now.', 'error');
     } finally {
       setUnpublishing(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!letter.id) return;
+    setDeleting(true);
+    try {
+      await deleteCloudLetter(letter.id);
+      setConfirmDelete(false);
+      onToast('Letter permanently deleted.', 'neutral');
+      onNavigate({ name: 'reading-room' });
+    } catch {
+      onToast('Could not delete this letter right now.', 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -410,10 +432,20 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
             <button
               type="button"
               onClick={() => setConfirmUnpublish(true)}
+              className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-text)]"
+            >
+              <span>Unpublish</span>
+            </button>
+            <span className="text-[var(--ps-border)]" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
               className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-danger)]"
             >
               <Trash2 className="h-3 w-3" />
-              <span>Unpublish</span>
+              <span>Delete</span>
             </button>
           </>
         )}
@@ -422,11 +454,20 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
       <ConfirmModal
         open={confirmUnpublish}
         title="Unpublish this letter?"
-        description={`"${letter.title}" will be removed from the live Reading Room.`}
-        confirmLabel={unpublishing ? 'Removing…' : 'Unpublish'}
-        destructive
+        description={`"${letter.title}" will be hidden from the Reading Room (its author can still find it in their drafts).`}
+        confirmLabel={unpublishing ? 'Updating…' : 'Unpublish'}
         onCancel={() => setConfirmUnpublish(false)}
         onConfirm={handleConfirmUnpublish}
+      />
+
+      <ConfirmModal
+        open={confirmDelete}
+        title="Delete this letter permanently?"
+        description={`"${letter.title}" will be permanently erased from cloud storage.`}
+        confirmLabel={deleting ? 'Deleting…' : 'Delete Permanently'}
+        destructive
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={handleConfirmDelete}
       />
     </div>
   );
