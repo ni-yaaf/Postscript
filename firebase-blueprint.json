@@ -1,0 +1,193 @@
+{
+  "entities": {
+    "CloudLetter": {
+      "title": "CloudLetter",
+      "description": "A published or draft correspondence letter stored in Firestore for one-click two-way publishing.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique document ID matching the Firestore document path variable."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "URL-safe slug for sharing and routing."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Letter headline."
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional dedication or subtitle."
+        },
+        "excerpt": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Plain-text preview excerpt."
+        },
+        "contentHtml": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250000,
+          "description": "Sanitized letter body HTML."
+        },
+        "wordCount": {
+          "type": "integer",
+          "description": "Computed word count (0 to 100000)."
+        },
+        "readingTimeMinutes": {
+          "type": "integer",
+          "description": "Estimated reading time in minutes (1 to 500)."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 10 short thematic tags (max 40 chars each)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "published", "unpublished"],
+          "description": "Publication visibility status."
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["to-neonate", "from-neonate"],
+          "description": "Correspondence direction."
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the author."
+        },
+        "authorLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Non-PII pen name shown on the stationery sheet."
+        },
+        "recipientLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Addressee label shown on the envelope and greeting."
+        },
+        "replyToTitle": {
+          "type": "string",
+          "maxLength": 250,
+          "description": "Optional title of the post or letter being replied to."
+        },
+        "replyToMeta": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional metadata line for the note being replied to."
+        },
+        "replyToUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional sanitized external URL for the referenced note."
+        },
+        "replyToContent": {
+          "type": "string",
+          "maxLength": 15000,
+          "description": "Optional plain-text excerpt of the note being replied to."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned last update timestamp."
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned first publish timestamp (or null while draft)."
+        }
+      },
+      "required": [
+        "id",
+        "slug",
+        "title",
+        "subtitle",
+        "excerpt",
+        "contentHtml",
+        "wordCount",
+        "readingTimeMinutes",
+        "tags",
+        "status",
+        "direction",
+        "authorUid",
+        "authorLabel",
+        "recipientLabel",
+        "replyToTitle",
+        "replyToMeta",
+        "replyToUrl",
+        "replyToContent",
+        "createdAt",
+        "updatedAt",
+        "publishedAt"
+      ]
+    },
+    "AccessConfig": {
+      "title": "AccessConfig",
+      "description": "Optional admin-managed correspondent email allowlist configuration.",
+      "type": "object",
+      "properties": {
+        "restrictToAllowlist": {
+          "type": "boolean",
+          "description": "When true, only admin and allowlisted verified emails may read/write cloud letters."
+        },
+        "allowedEmails": {
+          "type": "array",
+          "description": "Up to 10 lowercase verified email addresses allowed to access cloud correspondence."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID who updated the access settings."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned last update timestamp."
+        }
+      },
+      "required": [
+        "restrictToAllowlist",
+        "allowedEmails",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/letters/{letterId}": {
+      "schema": {
+        "$ref": "#/entities/CloudLetter"
+      },
+      "description": "Two-way correspondence letters published in one click or saved as private author drafts."
+    },
+    "/config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/AccessConfig"
+      },
+      "description": "Private admin-only access allowlist configuration."
+    }
+  }
+}

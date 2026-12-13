@@ -13,7 +13,7 @@
         var isUserSite = l.hostname.endsWith('.github.io') && pathParts.length > 0;
         // Detect if hosted under /<repo>/ or /
         var base = '/';
-        if (isUserSite && !['letters', 'reading-room', 'desk', 'preview'].includes(pathParts[0])) {
+        if (isUserSite && !['letters', 'reading-room', 'desk', 'preview', 'compose'].includes(pathParts[0])) {
           base = '/' + pathParts[0] + '/';
         }
         try {

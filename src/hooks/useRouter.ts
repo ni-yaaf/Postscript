@@ -10,6 +10,8 @@ export type AppRoute =
   | { name: 'desk-settings' }
   | { name: 'desk-preview' }
   | { name: 'reading-room' }
+  | { name: 'compose'; replyToTitle?: string; replyToSlug?: string }
+  | { name: 'compose-edit'; cloudId: string }
   | { name: 'public-letter'; slug: string };
 
 function getBasePrefix(): string {
@@ -35,11 +37,24 @@ export function parseRouteFromLocation(): AppRoute {
     path = hash.slice(1);
   }
 
-  const normalized = path.replace(/\/+$/, '') || '/';
+  const [pathOnly, queryPart] = path.split('?');
+  const normalized = pathOnly.replace(/\/+$/, '') || '/';
+  const searchParams = new URLSearchParams(queryPart || window.location.search);
 
   if (normalized.startsWith('/letters/')) {
     const slug = decodeURIComponent(normalized.slice('/letters/'.length));
     if (slug) return { name: 'public-letter', slug };
+  }
+  if (normalized.startsWith('/compose/edit/')) {
+    const cloudId = decodeURIComponent(
+      normalized.slice('/compose/edit/'.length)
+    );
+    if (cloudId) return { name: 'compose-edit', cloudId };
+  }
+  if (normalized === '/compose') {
+    const replyToTitle = searchParams.get('replyToTitle') || undefined;
+    const replyToSlug = searchParams.get('replyToSlug') || undefined;
+    return { name: 'compose', replyToTitle, replyToSlug };
   }
   if (normalized === '/reading-room') {
     return { name: 'reading-room' };
@@ -113,6 +128,17 @@ export function routeToPath(route: AppRoute): string {
     case 'reading-room':
       sub = '/reading-room';
       break;
+    case 'compose': {
+      const params = new URLSearchParams();
+      if (route.replyToTitle) params.set('replyToTitle', route.replyToTitle);
+      if (route.replyToSlug) params.set('replyToSlug', route.replyToSlug);
+      const qs = params.toString();
+      sub = qs ? `/compose?${qs}` : '/compose';
+      break;
+    }
+    case 'compose-edit':
+      sub = `/compose/edit/${encodeURIComponent(route.cloudId)}`;
+      break;
     case 'public-letter':
       sub = `/letters/${encodeURIComponent(route.slug)}/`;
       break;
@@ -137,7 +163,10 @@ export function useRouter() {
 
   const navigate = useCallback((nextRoute: AppRoute) => {
     const nextUrl = routeToPath(nextRoute);
-    if (window.location.pathname !== nextUrl || window.location.hash) {
+    if (
+      window.location.pathname + window.location.search !== nextUrl ||
+      window.location.hash
+    ) {
       window.history.pushState(null, '', nextUrl);
     }
     setRoute(nextRoute);

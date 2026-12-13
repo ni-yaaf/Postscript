@@ -1,14 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   ExternalLink,
   RefreshCw,
+  Send,
   X,
 } from 'lucide-react';
+import { useFirebase } from '../contexts/FirebaseContext';
+import { formatAuthError } from '../firebase';
 import type { AppSettings, Letter, PublicLettersIndex } from '../types/letter';
-import { PostmarkStamp } from '../components/Ornament';
+import { PostmarkStamp, WaxSealMark } from '../components/Ornament';
+import { publishLetterToCloud } from '../utils/cloudLetters';
 import {
   buildPublicLettersIndex,
   buildPublicShareUrl,
@@ -17,7 +23,7 @@ import {
   triggerDownload,
 } from '../utils/publishing';
 import { sanitizeExternalUrl, sanitizeHtml } from '../utils/sanitize';
-import { formatReadableDate, slugify } from '../utils/text';
+import { countWords, formatReadableDate, slugify } from '../utils/text';
 
 interface PublishModalProps {
   letter: Letter | null;
@@ -38,23 +44,30 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   onMarkVerifiedLive,
   onToast,
 }) => {
-  const [step, setStep] = useState<'preview' | 'package'>('preview');
-  const [confirmed, setConfirmed] = useState(false);
+  const { user, signingIn, signInWithGoogle } = useFirebase();
+
+  const [step, setStep] = useState<'preview' | 'done'>('preview');
+  const [publishedVia, setPublishedVia] = useState<'cloud' | 'zip'>('cloud');
+  const [publishingCloud, setPublishingCloud] = useState(false);
   const [packaging, setPackaging] = useState(false);
+  const [showArchiveExport, setShowArchiveExport] = useState(false);
   const [checkingLive, setCheckingLive] = useState(false);
   const [liveStatusMsg, setLiveStatusMsg] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [finalSlug, setFinalSlug] = useState<string>('');
 
   useEffect(() => {
     if (!letter) return;
     setStep('preview');
-    setConfirmed(false);
+    setPublishedVia('cloud');
+    setShowArchiveExport(false);
     setLiveStatusMsg(null);
+    setFinalSlug(slugify(letter.slug || letter.title));
   }, [letter]);
 
   if (!letter) return null;
 
-  const targetSlug = slugify(letter.slug || letter.title);
+  const targetSlug = finalSlug || slugify(letter.slug || letter.title);
   const shareUrl = buildPublicShareUrl(targetSlug, settings.siteBaseUrl);
 
   const simulatedLetters = allLetters.map((l) =>
@@ -89,14 +102,83 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   const safeHtml = sanitizeHtml(publicPreview.contentHtml);
   const publicIndex = buildPublicLettersIndex(simulatedLetters);
 
-  const unpublishedToRemove = simulatedLetters.filter(
-    (l) =>
-      l.status === 'unpublished' &&
-      l.publication.previouslyPublishedSlug &&
-      !publicIndex.letters.some(
-        (p) => p.slug === l.publication.previouslyPublishedSlug
-      )
-  );
+  const handleOneClickCloudPublish = async () => {
+    if (!letter.title.trim()) {
+      onToast('Please give your letter a title before publishing.', 'error');
+      return;
+    }
+    if (countWords(letter.contentHtml, true) === 0) {
+      onToast('Please write some content before publishing.', 'error');
+      return;
+    }
+
+    setPublishingCloud(true);
+    try {
+      let activeUser = user;
+      if (!activeUser) {
+        activeUser = await signInWithGoogle();
+      }
+      if (!activeUser) {
+        onToast('Sign in with Google to publish in one click.', 'neutral');
+        return;
+      }
+
+      const replyMeta = [
+        letter.redditPost.subreddit
+          ? `r/${letter.redditPost.subreddit.replace(/^r\//i, '')}`
+          : '',
+        letter.redditPost.postDate,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      const res = await publishLetterToCloud(
+        {
+          id: letter.id,
+          slug: targetSlug,
+          title: letter.title,
+          subtitle: letter.subtitle,
+          contentHtml: letter.contentHtml,
+          tags: letter.tags,
+          direction: 'to-neonate',
+          authorLabel: 'Postscript',
+          recipientLabel: settings.recipientLabel || 'Neonate',
+          replyToTitle: letter.redditPost.title,
+          replyToMeta: replyMeta,
+          replyToUrl: letter.redditPost.url,
+          replyToContent: letter.redditPost.content,
+        },
+        activeUser
+      );
+
+      setFinalSlug(res.slug);
+      onMarkPackaged([letter.id]);
+      onMarkVerifiedLive([res.slug]);
+      setPublishedVia('cloud');
+      setStep('done');
+      onToast('Published! Your letter is live in the Reading Room.', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (
+        msg.includes('popup-closed') ||
+        msg.includes('cancelled-popup') ||
+        msg.includes('unauthorized-domain') ||
+        msg.includes('popup-blocked')
+      ) {
+        const friendly = formatAuthError(err);
+        if (friendly) onToast(friendly, 'error');
+      } else {
+        onToast(
+          msg && !msg.startsWith('{')
+            ? msg
+            : 'Could not publish right now. Please try again.',
+          'error'
+        );
+      }
+    } finally {
+      setPublishingCloud(false);
+    }
+  };
 
   const handleDownloadZip = async () => {
     setPackaging(true);
@@ -113,9 +195,10 @@ export const PublishModal: React.FC<PublishModalProps> = ({
         )
         .map((l) => l.id);
       onMarkPackaged(includedIds);
-      setStep('package');
+      setPublishedVia('zip');
+      setStep('done');
       onToast(
-        'Publication package downloaded. Upload it to GitHub to go live.',
+        'Static ZIP package downloaded.',
         'success'
       );
     } catch {
@@ -123,19 +206,6 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     } finally {
       setPackaging(false);
     }
-  };
-
-  const handleDownloadJsonOnly = () => {
-    const json = JSON.stringify(publicIndex, null, 2) + '\n';
-    triggerDownload(json, 'letters.json', 'application/json;charset=utf-8');
-    const includedIds = simulatedLetters
-      .filter((l) =>
-        publicIndex.letters.some((p) => p.slug === slugify(l.slug || l.title))
-      )
-      .map((l) => l.id);
-    onMarkPackaged(includedIds);
-    setStep('package');
-    onToast('Downloaded public letters.json.', 'success');
   };
 
   const handleCopyShareUrl = async () => {
@@ -169,15 +239,15 @@ export const PublishModal: React.FC<PublishModalProps> = ({
       if (found) {
         onMarkVerifiedLive(data.letters.map((l) => l.slug));
         setLiveStatusMsg(
-          `Verified live in the Reading Room ("${found.title}").`
+          `Verified live in static letters.json ("${found.title}").`
         );
       } else {
         setLiveStatusMsg(
-          'Not yet live in data/letters.json. After committing to GitHub, wait ~60 seconds and check again.'
+          'Not yet in static letters.json (still live immediately via cloud sync).'
         );
       }
     } catch {
-      setLiveStatusMsg('Could not verify live deployment right now.');
+      setLiveStatusMsg('Could not verify static file right now.');
     } finally {
       setCheckingLive(false);
     }
@@ -204,16 +274,20 @@ export const PublishModal: React.FC<PublishModalProps> = ({
           <div>
             <p className="font-handwritten text-lg text-[var(--ps-accent)]">
               {step === 'preview'
-                ? 'Step 1 · Review Letter Sheet'
-                : 'Step 2 · Send & Share'}
+                ? 'One-Click Publish'
+                : publishedVia === 'cloud'
+                  ? 'Sealed & Live'
+                  : 'Static Package Ready'}
             </p>
             <h2
               id="publish-modal-title"
               className="font-serif-editorial text-2xl font-medium text-[var(--ps-text)]"
             >
               {step === 'preview'
-                ? `Seal this letter for ${settings.recipientLabel || 'Neonate'}`
-                : 'Package ready to upload'}
+                ? `Publish this letter for ${settings.recipientLabel || 'Neonate'}`
+                : publishedVia === 'cloud'
+                  ? 'Live in the Reading Room'
+                  : 'Static ZIP package downloaded'}
             </h2>
           </div>
           <button
@@ -230,18 +304,10 @@ export const PublishModal: React.FC<PublishModalProps> = ({
           {step === 'preview' ? (
             <div className="space-y-6">
               <div className="rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] p-4 text-xs leading-relaxed text-[var(--ps-text-secondary)]">
-                To keep your private drafts safe on free static hosting,
-                publishing creates a downloadable package that you commit to
-                your GitHub repository. Drafts are never included.
-              </div>
-
-              <div className="rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg)] p-4">
-                <p className="text-xs text-[var(--ps-text-muted)]">
-                  Permanent link once deployed
-                </p>
-                <p className="mt-1 break-all font-mono-tabular text-xs text-[var(--ps-accent)]">
-                  {shareUrl}
-                </p>
+                Publishing sends this letter straight to your shared Reading Room
+                in one click—no ZIP files or GitHub commits required.
+                {!user &&
+                  ' Clicking Publish Now will ask you to sign in with Google once.'}
               </div>
 
               {/* Parchment Stationery Preview */}
@@ -283,88 +349,59 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                 />
               </div>
 
-              <div className="rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] p-4 text-xs text-[var(--ps-text-secondary)]">
-                <p className="font-medium text-[var(--ps-text)]">
-                  Files in this package ({publicIndex.letters.length} published{' '}
-                  {publicIndex.letters.length === 1 ? 'letter' : 'letters'}):
-                </p>
-                <ul className="mt-2 space-y-1 font-mono-tabular text-[11px] text-[var(--ps-text-muted)]">
-                  <li>• public/data/letters.json</li>
-                  <li>• public/letters/{targetSlug}/index.html</li>
-                </ul>
-
-                {unpublishedToRemove.length > 0 && (
-                  <p className="mt-3 text-[var(--ps-danger)]">
-                    Note: {unpublishedToRemove.length} unpublished letter(s)
-                    will be removed from the public index. Check
-                    PUBLISH_MANIFEST.txt inside the ZIP for folders to delete.
-                  </p>
+              {/* Collapsible Legacy Static GitHub Export */}
+              <div className="rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)]">
+                <button
+                  type="button"
+                  onClick={() => setShowArchiveExport((v) => !v)}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-medium text-[var(--ps-text-secondary)] hover:text-[var(--ps-text)]"
+                >
+                  <span>Optional: Export static GitHub backup (.zip)</span>
+                  {showArchiveExport ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </button>
+                {showArchiveExport && (
+                  <div className="border-t border-[var(--ps-border)] px-4 py-4 text-xs text-[var(--ps-text-secondary)]">
+                    <p className="mb-3">
+                      Download a standalone HTML/JSON archive if you also want
+                      to commit a static snapshot to GitHub.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleDownloadZip}
+                      disabled={packaging}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] bg-[var(--ps-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--ps-text)] hover:border-[var(--ps-accent)] disabled:opacity-40"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>
+                        {packaging
+                          ? 'Preparing…'
+                          : 'Download Static Package (.zip)'}
+                      </span>
+                    </button>
+                  </div>
                 )}
-
-                <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm text-[var(--ps-text)]">
-                  <input
-                    type="checkbox"
-                    checked={confirmed}
-                    onChange={(e) => setConfirmed(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-[var(--ps-accent)]"
-                  />
-                  <span>
-                    I have read this preview and want to prepare it for{' '}
-                    {settings.recipientLabel || 'Neonate'}.
-                  </span>
-                </label>
               </div>
             </div>
-          ) : (
+          ) : publishedVia === 'cloud' ? (
             <div className="space-y-6">
-              <div className="rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] p-5">
-                <p className="font-serif-editorial text-xl font-medium text-[var(--ps-text)]">
-                  Status: Pending GitHub deployment
+              <div className="rounded-xl border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] p-6 text-center">
+                <WaxSealMark className="mx-auto mb-3 h-9 w-9 text-[var(--ps-seal)]" />
+                <p className="font-serif-editorial text-2xl font-medium text-[var(--ps-text)]">
+                  Your letter is live right now.
                 </p>
-                <p className="mt-1.5 text-sm leading-relaxed text-[var(--ps-text-secondary)]">
-                  Upload your downloaded files to make this letter live:
+                <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-[var(--ps-text-secondary)]">
+                  {settings.recipientLabel || 'Neonate'} can open the Reading
+                  Room and read it immediately—no manual repo upload needed.
                 </p>
-                <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm text-[var(--ps-text-secondary)]">
-                  <li>
-                    Unzip{' '}
-                    <span className="font-mono-tabular text-xs text-[var(--ps-text)]">
-                      postscript-publish-{targetSlug}.zip
-                    </span>
-                    .
-                  </li>
-                  <li>
-                    Open your repository on GitHub and select{' '}
-                    <strong>Add file → Upload files</strong>.
-                  </li>
-                  <li>
-                    Drag the unzipped{' '}
-                    <span className="font-mono-tabular text-xs text-[var(--ps-text)]">
-                      public
-                    </span>{' '}
-                    folder onto GitHub and click <strong>Commit changes</strong>.
-                  </li>
-                  <li>
-                    Wait ~1 minute for GitHub Actions to rebuild, then send the
-                    link below.
-                  </li>
-                </ol>
-
-                {githubUploadUrl && (
-                  <a
-                    href={githubUploadUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--ps-accent)] hover:underline"
-                  >
-                    <span>Open GitHub Upload Page</span>
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
               </div>
 
               <div className="rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg)] p-4">
                 <p className="text-xs text-[var(--ps-text-muted)]">
-                  Shareable link for {settings.recipientLabel || 'Neonate'}
+                  Shareable link
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <code className="flex-1 break-all rounded bg-[var(--ps-surface)] px-2.5 py-1.5 font-mono-tabular text-xs text-[var(--ps-text)]">
@@ -383,8 +420,33 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     <span>{copiedUrl ? 'Copied' : 'Copy Link'}</span>
                   </button>
                 </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] p-5">
+                <p className="font-serif-editorial text-xl font-medium text-[var(--ps-text)]">
+                  Static archive downloaded
+                </p>
+                <p className="mt-1.5 text-sm leading-relaxed text-[var(--ps-text-secondary)]">
+                  Upload the unzipped <code className="text-xs">public</code>{' '}
+                  folder to GitHub if you want a static HTML snapshot deployed.
+                </p>
+                {githubUploadUrl && (
+                  <a
+                    href={githubUploadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--ps-accent)] hover:underline"
+                  >
+                    <span>Open GitHub Upload Page</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-3">
+              <div className="rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg)] p-4">
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={handleCheckLive}
@@ -394,7 +456,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     <RefreshCw
                       className={`h-3.5 w-3.5 ${checkingLive ? 'animate-spin' : ''}`}
                     />
-                    <span>Verify Live Link</span>
+                    <span>Check Static letters.json</span>
                   </button>
                   {liveStatusMsg && (
                     <span className="text-xs text-[var(--ps-text-secondary)]">
@@ -407,57 +469,41 @@ export const PublishModal: React.FC<PublishModalProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ps-border)] px-6 py-4">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--ps-border)] px-6 py-4">
           {step === 'preview' ? (
             <>
               <button
                 type="button"
-                onClick={handleDownloadJsonOnly}
-                disabled={!confirmed || packaging}
-                className="min-h-[40px] rounded-lg border border-[var(--ps-border)] px-4 py-2 text-xs font-medium text-[var(--ps-text-secondary)] hover:text-[var(--ps-text)] disabled:opacity-40 whitespace-nowrap shrink-0"
+                onClick={onClose}
+                className="min-h-[40px] rounded-lg border border-[var(--ps-border)] px-4 py-2 text-sm font-medium text-[var(--ps-text-secondary)]"
               >
-                Download letters.json only
+                Cancel
               </button>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="min-h-[40px] rounded-lg border border-[var(--ps-border)] px-4 py-2 text-sm font-medium text-[var(--ps-text-secondary)]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadZip}
-                  disabled={!confirmed || packaging}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[var(--ps-accent)] px-4 py-2 text-sm font-medium text-[#14110F] hover:bg-[var(--ps-accent-hover)] disabled:opacity-40 whitespace-nowrap shrink-0"
-                >
-                  <Download className="h-4 w-4" />
-                  <span>
-                    {packaging
-                      ? 'Preparing…'
-                      : 'Download Publication Package (.zip)'}
-                  </span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleOneClickCloudPublish}
+                disabled={publishingCloud || signingIn}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[var(--ps-accent)] px-5 py-2 text-sm font-medium text-[#14110F] hover:bg-[var(--ps-accent-hover)] disabled:opacity-45 whitespace-nowrap shrink-0"
+              >
+                <Send className="h-4 w-4" />
+                <span>
+                  {publishingCloud || signingIn
+                    ? 'Publishing…'
+                    : letter.status === 'published' ||
+                        letter.status === 'updated'
+                      ? 'Update Live Letter'
+                      : 'Publish Now'}
+                </span>
+              </button>
             </>
           ) : (
-            <div className="flex w-full items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setStep('preview')}
-                className="min-h-[40px] rounded-lg border border-[var(--ps-border)] px-4 py-2 text-xs font-medium text-[var(--ps-text-secondary)]"
-              >
-                Back to Preview
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[40px] rounded-lg bg-[var(--ps-accent)] px-5 py-2 text-sm font-medium text-[#14110F]"
-              >
-                Done
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[40px] rounded-lg bg-[var(--ps-accent)] px-5 py-2 text-sm font-medium text-[#14110F]"
+            >
+              Done
+            </button>
           )}
         </div>
       </div>

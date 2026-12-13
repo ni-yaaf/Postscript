@@ -3,7 +3,9 @@ import { DeskLayout } from './components/DeskLayout';
 import { PasswordGate } from './components/PasswordGate';
 import { ReadingRoomLayout } from './components/ReadingRoomLayout';
 import { ToastContainer, type ToastMessage } from './components/Toast';
+import { useFirebase } from './contexts/FirebaseContext';
 import { useRouter } from './hooks/useRouter';
+import { ComposeLetterPage } from './pages/ComposeLetterPage';
 import { EditorPage } from './pages/EditorPage';
 import { LetterReaderPage } from './pages/LetterReaderPage';
 import { LettersDeskPage } from './pages/LettersDeskPage';
@@ -33,6 +35,7 @@ import { ensureUniqueSlug, slugify } from './utils/text';
 
 export default function App() {
   const { route, navigate } = useRouter();
+  const { cloudLetters, cloudLoading } = useFirebase();
   const initial = useMemo(() => loadInitialData(), []);
 
   const [letters, setLetters] = useState<Letter[]>(initial.letters);
@@ -353,6 +356,7 @@ export default function App() {
           showBackToCollection={false}
           isAuthorPreview={isAuthorPreview}
           onNavigate={navigate}
+          onToast={addToast}
         >
           <ReadingRoomIndexPage
             publicLetters={publicLetters}
@@ -360,7 +364,56 @@ export default function App() {
             isAuthorPreview={isAuthorPreview}
             recipientLabel={settings.recipientLabel}
             onNavigate={navigate}
+            onToast={addToast}
           />
+        </ReadingRoomLayout>
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  if (route.name === 'compose' || route.name === 'compose-edit') {
+    const existingCloudLetter =
+      route.name === 'compose-edit'
+        ? cloudLetters.find((l) => l.id === route.cloudId)
+        : undefined;
+
+    return (
+      <>
+        <ReadingRoomLayout
+          showBackToCollection={true}
+          hideComposeButton={true}
+          onNavigate={navigate}
+          onToast={addToast}
+        >
+          {route.name === 'compose-edit' && !existingCloudLetter ? (
+            <div className="mx-auto max-w-xl px-5 py-20 text-center">
+              <p className="font-serif-editorial text-2xl text-[var(--ps-text)]">
+                {cloudLoading
+                  ? 'Opening your letter…'
+                  : 'We could not find that letter to edit.'}
+              </p>
+              {!cloudLoading && (
+                <button
+                  type="button"
+                  onClick={() => navigate({ name: 'reading-room' })}
+                  className="mt-5 rounded-lg border border-[var(--ps-border)] px-4 py-2 text-sm font-medium text-[var(--ps-text)] hover:bg-[var(--ps-surface)]"
+                >
+                  Back to Reading Room
+                </button>
+              )}
+            </div>
+          ) : (
+            <ComposeLetterPage
+              settings={settings}
+              replyToTitle={
+                route.name === 'compose' ? route.replyToTitle : undefined
+              }
+              existingCloudLetter={existingCloudLetter}
+              onNavigate={navigate}
+              onToast={addToast}
+            />
+          )}
         </ReadingRoomLayout>
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
@@ -371,7 +424,9 @@ export default function App() {
     const isGitHubPages =
       typeof window !== 'undefined' &&
       window.location.hostname.endsWith('.github.io');
-    const liveMatch = publicLetters.find((l) => l.slug === route.slug);
+    const cloudMatch = cloudLetters.find((l) => l.slug === route.slug);
+    const liveMatch =
+      cloudMatch || publicLetters.find((l) => l.slug === route.slug);
     const localPreviewMatch = !isGitHubPages
       ? letters.find(
           (l) => l.slug === route.slug && l.status !== 'unpublished'
@@ -387,6 +442,7 @@ export default function App() {
           showBackToCollection={true}
           isAuthorPreview={Boolean(!liveMatch && localPreviewMatch)}
           onNavigate={navigate}
+          onToast={addToast}
         >
           <PublicLetterPage
             letter={resolvedLetter}

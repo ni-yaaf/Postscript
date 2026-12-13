@@ -4,6 +4,7 @@ import { formatReadableDate } from '../utils/text';
 
 interface EnvelopeCoverProps {
   recipientLabel: string;
+  authorLabel?: string;
   title: string;
   publishedAt: string;
   redditPostTitle?: string;
@@ -12,6 +13,7 @@ interface EnvelopeCoverProps {
 
 export const EnvelopeCover: React.FC<EnvelopeCoverProps> = ({
   recipientLabel,
+  authorLabel,
   title,
   publishedAt,
   redditPostTitle,
@@ -46,6 +48,11 @@ export const EnvelopeCover: React.FC<EnvelopeCoverProps> = ({
           <h1 className="mt-2 font-serif-editorial text-3xl font-medium leading-snug text-[var(--ps-sheet-ink)] sm:text-4xl [text-wrap:balance]">
             {title}
           </h1>
+          {authorLabel && (
+            <p className="mt-2 font-handwritten text-xl text-[var(--ps-sheet-accent)]">
+              From {authorLabel}
+            </p>
+          )}
           {redditPostTitle && (
             <p className="mx-auto mt-3 max-w-md text-xs italic text-[var(--ps-sheet-muted)]">
               In reply to: {redditPostTitle}

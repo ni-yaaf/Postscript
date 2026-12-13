@@ -4,11 +4,16 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Edit3,
   ExternalLink,
+  Feather,
   Share2,
+  Trash2,
 } from 'lucide-react';
+import { useFirebase } from '../contexts/FirebaseContext';
 import type { AppRoute } from '../hooks/useRouter';
 import type { AppSettings, PublicLetter } from '../types/letter';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { EnvelopeCover } from '../components/EnvelopeCover';
 import {
   BotanicalSprig,
@@ -16,6 +21,7 @@ import {
   PostmarkStamp,
   WaxSealMark,
 } from '../components/Ornament';
+import { unpublishCloudLetter } from '../utils/cloudLetters';
 import { buildPublicShareUrl } from '../utils/publishing';
 import { sanitizeExternalUrl, sanitizeHtml } from '../utils/sanitize';
 import { formatReadableDate } from '../utils/text';
@@ -33,6 +39,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
   onNavigate,
   onToast,
 }) => {
+  const { user, isAdmin } = useFirebase();
   const [opened, setOpened] = useState<boolean>(() => {
     if (!letter) return false;
     try {
@@ -44,6 +51,8 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
   const [redditExpanded, setRedditExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const [imageBroken, setImageBroken] = useState(false);
+  const [confirmUnpublish, setConfirmUnpublish] = useState(false);
+  const [unpublishing, setUnpublishing] = useState(false);
 
   useEffect(() => {
     if (!letter) return;
@@ -65,8 +74,8 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
           This letter is unavailable.
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-[var(--ps-text-secondary)]">
-          It may have been unpublished, or its page has not finished deploying
-          yet.
+          It may have been unpublished, or you may need to sign in with Google
+          to view newly synced letters.
         </p>
         <button
           type="button"
@@ -78,6 +87,18 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
       </div>
     );
   }
+
+  const displayRecipient =
+    letter.recipientLabel ||
+    (letter.direction === 'from-neonate'
+      ? 'You'
+      : settings.recipientLabel || 'Neonate');
+  const displayAuthor =
+    letter.direction === 'from-neonate'
+      ? letter.authorLabel || 'Neonate'
+      : letter.authorLabel && letter.authorLabel !== 'Postscript'
+        ? letter.authorLabel
+        : undefined;
 
   const handleOpenEnvelope = () => {
     setOpened(true);
@@ -91,7 +112,8 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
   if (!opened) {
     return (
       <EnvelopeCover
-        recipientLabel={settings.recipientLabel || 'Neonate'}
+        recipientLabel={displayRecipient}
+        authorLabel={displayAuthor}
         title={letter.title}
         publishedAt={letter.publishedAt}
         redditPostTitle={letter.redditPost.title}
@@ -109,6 +131,12 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
       letter.redditPost.content ||
       safeRedditUrl ||
       letter.redditPost.subreddit
+  );
+
+  const isCloud = letter.source === 'cloud' && Boolean(letter.id);
+  const canEdit = Boolean(isCloud && user?.uid && letter.authorUid === user.uid);
+  const canUnpublish = Boolean(
+    isCloud && ((user?.uid && letter.authorUid === user.uid) || isAdmin)
   );
 
   const handleCopyLink = async () => {
@@ -138,6 +166,21 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
     }
   };
 
+  const handleConfirmUnpublish = async () => {
+    if (!letter.id) return;
+    setUnpublishing(true);
+    try {
+      await unpublishCloudLetter(letter.id);
+      setConfirmUnpublish(false);
+      onToast('Letter removed from the Reading Room.', 'neutral');
+      onNavigate({ name: 'reading-room' });
+    } catch {
+      onToast('Could not unpublish this letter right now.', 'error');
+    } finally {
+      setUnpublishing(false);
+    }
+  };
+
   const sizeClass =
     settings.fontSize === 'small'
       ? 'text-[19px]'
@@ -152,10 +195,11 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="font-handwritten text-2xl text-[var(--ps-sheet-ink-2)]">
-                For {settings.recipientLabel || 'Neonate'},
+                For {displayRecipient},
               </p>
               <p className="mt-0.5 text-xs tracking-[0.04em] text-[var(--ps-sheet-muted)]">
                 {formatReadableDate(letter.publishedAt)}
+                {displayAuthor ? ` · From ${displayAuthor}` : ''}
               </p>
             </div>
             <PostmarkStamp dateText={letter.publishedAt} />
@@ -174,7 +218,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
 
         <NotebookDivider variant="botanical" onPaper className="my-8" />
 
-        {/* Tucked-away folded Reddit note */}
+        {/* Tucked-away folded reference note */}
         {hasRedditRef && (
           <section className="mb-9 rounded-lg border border-[var(--ps-sheet-border)] bg-[var(--ps-sheet-slip)]/75 px-5 py-3.5">
             <button
@@ -188,7 +232,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
                   Written in reply to
                 </p>
                 <p className="mt-1 truncate text-sm text-[var(--ps-sheet-ink)]">
-                  {letter.redditPost.title || 'your Reddit post'}
+                  {letter.redditPost.title || 'a previous note'}
                 </p>
               </div>
               <span className="flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] whitespace-nowrap shrink-0">
@@ -209,7 +253,9 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
                   <p className="mb-2.5 text-xs text-[var(--ps-sheet-muted)]">
                     {[
                       letter.redditPost.subreddit
-                        ? `r/${letter.redditPost.subreddit.replace(/^r\//i, '')}`
+                        ? letter.redditPost.subreddit.startsWith('r/')
+                          ? letter.redditPost.subreddit
+                          : `r/${letter.redditPost.subreddit}`
                         : '',
                       letter.redditPost.username
                         ? `u/${letter.redditPost.username.replace(/^u\//i, '')}`
@@ -241,7 +287,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
                     rel="noopener noreferrer"
                     className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline"
                   >
-                    <span>View original post on Reddit</span>
+                    <span>View original post</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
@@ -261,13 +307,36 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <WaxSealMark className="text-[var(--ps-seal)]" />
-              <p className="font-handwritten text-2xl text-[var(--ps-sheet-ink-2)]">
-                End of letter.
-              </p>
+              <div>
+                <p className="font-handwritten text-2xl text-[var(--ps-sheet-ink-2)]">
+                  End of letter.
+                </p>
+                {displayAuthor && (
+                  <p className="text-xs text-[var(--ps-sheet-muted)]">
+                    Written by {displayAuthor}
+                  </p>
+                )}
+              </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <BotanicalSprig className="mr-1 hidden h-9 w-9 text-[var(--ps-olive)] opacity-75 sm:block" />
+
+              <button
+                type="button"
+                onClick={() =>
+                  onNavigate({
+                    name: 'compose',
+                    replyToTitle: letter.title,
+                    replyToSlug: letter.slug,
+                  })
+                }
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[var(--ps-seal)] px-3.5 py-1.5 text-xs font-medium text-[#FAF4E9] hover:opacity-95 whitespace-nowrap shrink-0"
+              >
+                <Feather className="h-3.5 w-3.5" />
+                <span>Write a reply</span>
+              </button>
+
               <button
                 type="button"
                 onClick={handleCopyLink}
@@ -296,7 +365,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
         </footer>
       </article>
 
-      <div className="mt-8 flex items-center justify-center gap-6">
+      <div className="mt-8 flex flex-wrap items-center justify-center gap-5">
         <button
           type="button"
           onClick={() => onNavigate({ name: 'reading-room' })}
@@ -314,7 +383,51 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
         >
           Refold envelope
         </button>
+
+        {canEdit && letter.id && (
+          <>
+            <span className="text-[var(--ps-border)]" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate({ name: 'compose-edit', cloudId: letter.id! })
+              }
+              className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-accent)]"
+            >
+              <Edit3 className="h-3 w-3" />
+              <span>Edit letter</span>
+            </button>
+          </>
+        )}
+
+        {canUnpublish && (
+          <>
+            <span className="text-[var(--ps-border)]" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => setConfirmUnpublish(true)}
+              className="inline-flex items-center gap-1 text-xs text-[var(--ps-text-muted)] transition-colors hover:text-[var(--ps-danger)]"
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>Unpublish</span>
+            </button>
+          </>
+        )}
       </div>
+
+      <ConfirmModal
+        open={confirmUnpublish}
+        title="Unpublish this letter?"
+        description={`"${letter.title}" will be removed from the live Reading Room.`}
+        confirmLabel={unpublishing ? 'Removing…' : 'Unpublish'}
+        destructive
+        onCancel={() => setConfirmUnpublish(false)}
+        onConfirm={handleConfirmUnpublish}
+      />
     </div>
   );
 };

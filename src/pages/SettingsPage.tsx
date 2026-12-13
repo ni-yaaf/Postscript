@@ -1,13 +1,18 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Download,
+  LogIn,
+  LogOut,
   Moon,
   Plus,
+  ShieldCheck,
   Sun,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import { useFirebase } from '../contexts/FirebaseContext';
+import { formatAuthError } from '../firebase';
 import type {
   AppSettings,
   EditorFontOption,
@@ -17,6 +22,7 @@ import type {
   PaperStyleOption,
 } from '../types/letter';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { loadAccessConfig, saveAccessConfig } from '../utils/cloudLetters';
 import {
   createBackupPayload,
   parseAndValidateBackupJson,
@@ -49,12 +55,91 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onClearAllData,
   onToast,
 }) => {
+  const { user, isAdmin, signingIn, signInWithGoogle, signOut } = useFirebase();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [newTag, setNewTag] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [pendingImport, setPendingImport] =
     useState<ParsedImportResult | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+
+  // Admin cloud access allowlist state
+  const [restrictToAllowlist, setRestrictToAllowlist] = useState(false);
+  const [allowedEmails, setAllowedEmails] = useState<string[]>([]);
+  const [newAllowedEmail, setNewAllowedEmail] = useState('');
+  const [savingAccess, setSavingAccess] = useState(false);
+  const [loadingAccess, setLoadingAccess] = useState(false);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    setLoadingAccess(true);
+    loadAccessConfig()
+      .then((cfg) => {
+        if (cancelled || !cfg) return;
+        setRestrictToAllowlist(Boolean(cfg.restrictToAllowlist));
+        setAllowedEmails(
+          Array.isArray(cfg.allowedEmails) ? cfg.allowedEmails : []
+        );
+      })
+      .catch(() => {
+        // Admin config optional before first save
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAccess(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
+
+  const handleSaveAccess = async (
+    nextRestrict: boolean,
+    nextEmails: string[]
+  ) => {
+    if (!user || !isAdmin) return;
+    setSavingAccess(true);
+    try {
+      await saveAccessConfig(nextRestrict, nextEmails, user.uid);
+      onToast('Cloud access settings updated.', 'success');
+    } catch {
+      onToast('Could not save cloud access settings.', 'error');
+    } finally {
+      setSavingAccess(false);
+    }
+  };
+
+  const handleAddAllowedEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newAllowedEmail.trim().toLowerCase();
+    if (!cleaned || !cleaned.includes('@')) {
+      onToast('Please enter a valid Google email address.', 'error');
+      return;
+    }
+    if (allowedEmails.includes(cleaned)) {
+      onToast('That email is already on the list.', 'neutral');
+      return;
+    }
+    if (allowedEmails.length >= 10) {
+      onToast('You can add up to 10 approved emails.', 'error');
+      return;
+    }
+    const next = [...allowedEmails, cleaned];
+    setAllowedEmails(next);
+    setNewAllowedEmail('');
+    await handleSaveAccess(restrictToAllowlist, next);
+  };
+
+  const handleRemoveAllowedEmail = async (email: string) => {
+    const next = allowedEmails.filter((e) => e !== email);
+    setAllowedEmails(next);
+    await handleSaveAccess(restrictToAllowlist, next);
+  };
+
+  const handleToggleRestrict = async (checked: boolean) => {
+    setRestrictToAllowlist(checked);
+    await handleSaveAccess(checked, allowedEmails);
+  };
 
   const handleAddTag = (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,6 +226,119 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </div>
 
       <div className="mt-8 space-y-10">
+        {/* Cloud Publishing & Access */}
+        <section className="rounded-xl border border-[var(--ps-border)] bg-[var(--ps-surface)] p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 className="font-serif-editorial text-2xl font-medium text-[var(--ps-text)]">
+                One-Click Cloud Publishing
+              </h2>
+              <p className="mt-1 text-xs text-[var(--ps-text-muted)]">
+                Sign in with Google so both of you can publish and read live
+                letters without touching GitHub.
+              </p>
+            </div>
+
+            {user ? (
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-[var(--ps-text-secondary)]">
+                  {user.email || user.displayName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => signOut()}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] px-3 py-1.5 text-xs font-medium text-[var(--ps-text)] hover:bg-[var(--ps-bg-secondary)]"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Sign out</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await signInWithGoogle();
+                    onToast('Signed in with Google.', 'success');
+                  } catch (err) {
+                    const friendly = formatAuthError(err);
+                    if (friendly) onToast(friendly, 'error');
+                  }
+                }}
+                disabled={signingIn}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[var(--ps-accent)] px-4 py-1.5 text-xs font-medium text-[#14110F] hover:bg-[var(--ps-accent-hover)] disabled:opacity-50"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>{signingIn ? 'Signing in…' : 'Sign in with Google'}</span>
+              </button>
+            )}
+          </div>
+
+          {isAdmin && (
+            <div className="mt-6 border-t border-[var(--ps-border-subtle)] pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-start gap-2.5">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 text-[var(--ps-accent)] shrink-0" />
+                  <div>
+                    <p className="text-sm font-medium text-[var(--ps-text)]">
+                      Restrict cloud letters to approved Google emails
+                    </p>
+                    <p className="text-xs text-[var(--ps-text-muted)]">
+                      Optional extra lock. When enabled, only you and emails
+                      listed below can read or publish cloud letters.
+                    </p>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={restrictToAllowlist}
+                  disabled={loadingAccess || savingAccess}
+                  onChange={(e) => handleToggleRestrict(e.target.checked)}
+                  aria-label="Restrict cloud letters to approved Google emails"
+                  className="h-4 w-4 accent-[var(--ps-accent)]"
+                />
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                {allowedEmails.map((email) => (
+                  <span
+                    key={email}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] px-2.5 py-1 text-xs text-[var(--ps-text)]"
+                  >
+                    <span>{email}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAllowedEmail(email)}
+                      aria-label={`Remove ${email}`}
+                      className="text-[var(--ps-text-muted)] hover:text-[var(--ps-danger)]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+
+              <form onSubmit={handleAddAllowedEmail} className="mt-3 flex gap-2">
+                <input
+                  type="email"
+                  value={newAllowedEmail}
+                  onChange={(e) => setNewAllowedEmail(e.target.value)}
+                  placeholder="Add her Gmail address…"
+                  className="min-h-[38px] flex-1 max-w-xs rounded-lg border border-[var(--ps-border)] bg-[var(--ps-bg)] px-3 text-sm text-[var(--ps-text)] focus:border-[var(--ps-accent)] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={savingAccess}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] px-3.5 text-xs font-medium text-[var(--ps-text)] hover:bg-[var(--ps-bg-secondary)] disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Email</span>
+                </button>
+              </form>
+            </div>
+          )}
+        </section>
+
         {/* Appearance & Stationery */}
         <section className="rounded-xl border border-[var(--ps-border)] bg-[var(--ps-surface)] p-6">
           <h2 className="font-serif-editorial text-2xl font-medium text-[var(--ps-text)]">
@@ -387,7 +585,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {/* Publishing Site URLs */}
         <section className="rounded-xl border border-[var(--ps-border)] bg-[var(--ps-surface)] p-6">
           <h2 className="font-serif-editorial text-2xl font-medium text-[var(--ps-text)]">
-            GitHub Pages Publishing Links
+            Site Links &amp; Salutation
           </h2>
           <p className="mt-1 text-xs text-[var(--ps-text-muted)]">
             Optional convenience URLs (no tokens or secrets are ever stored).
@@ -453,12 +651,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {/* Data Backup & Import */}
         <section className="rounded-xl border border-[var(--ps-border)] bg-[var(--ps-surface)] p-6">
           <h2 className="font-serif-editorial text-2xl font-medium text-[var(--ps-text)]">
-            Data Backup, Import &amp; Publication Package
+            Data Backup, Import &amp; Static Snapshot
           </h2>
           <p className="mt-1.5 text-sm leading-relaxed text-[var(--ps-text-secondary)]">
             Private drafts, saved passages, and preferences live locally in your
-            browser&apos;s storage. Clearing browser data or switching devices
-            will erase private drafts unless you export a JSON backup first.
+            browser&apos;s storage. Export a JSON backup anytime to move across
+            devices.
           </p>
 
           <div className="mt-5 flex flex-wrap gap-3">
@@ -486,7 +684,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--ps-border)] px-4 py-2 text-xs font-medium text-[var(--ps-text-secondary)] hover:text-[var(--ps-text)]"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Download Publication Package (.zip)</span>
+              <span>Download Static Package (.zip)</span>
             </button>
 
             <input
@@ -526,8 +724,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </p>
           <p className="mt-2 text-sm leading-relaxed text-[var(--ps-text-secondary)]">
             Postscript is a handcrafted digital correspondence journal built to
-            give thoughtful, long-form letters a quiet place to exist—hosted
-            entirely free without accounts, tracking, or paid servers.
+            give thoughtful, long-form letters a quiet place to exist—so both of
+            you can write, seal, and share pages back and forth effortlessly.
           </p>
         </section>
       </div>
