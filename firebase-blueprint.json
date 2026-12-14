@@ -174,6 +174,36 @@
         "updatedByUid",
         "updatedAt"
       ]
+    },
+    "PasscodeSession": {
+      "title": "PasscodeSession",
+      "description": "Passcode-verified anonymous session document authorizing no-signup reading and writing.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the unlocked session."
+        },
+        "passcode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Room passcode verified via SHA-256 inside Firestore security rules on creation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned session creation timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "passcode",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -188,6 +218,12 @@
         "$ref": "#/entities/AccessConfig"
       },
       "description": "Private admin-only access allowlist configuration."
+    },
+    "/sessions/{sessionId}": {
+      "schema": {
+        "$ref": "#/entities/PasscodeSession"
+      },
+      "description": "Passcode-verified session records allowing password-unlocked reading and writing without account signup."
     }
   }
 }

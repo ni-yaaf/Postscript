@@ -22,8 +22,12 @@ service cloud.firestore {
       return slug is string && slug.size() >= 1 && slug.size() <= 120 && slug.matches('^[a-z0-9\\-]+$');
     }
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
     function isVerifiedUser() {
-      return request.auth != null &&
+      return isSignedIn() &&
         request.auth.token.email_verified == true &&
         request.auth.token.email is string;
     }
@@ -36,8 +40,13 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.token.email.lower() == 'sara@uberkreativ.com';
     }
 
+    function hasPasscodeSession() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/sessions/$(request.auth.uid));
+    }
+
     function isAllowedCorrespondent() {
-      return isAdmin() || isPartner() || (
+      return isAdmin() || isPartner() || hasPasscodeSession() || (
         isVerifiedUser() &&
         exists(/databases/$(database)/documents/config/access) &&
         get(/databases/$(database)/documents/config/access).data.restrictToAllowlist == true &&
@@ -103,6 +112,18 @@ service cloud.firestore {
       (data.allowedEmails.size() == 0 || (data.allowedEmails[0] is string && data.allowedEmails[0].size() <= 120)) &&
       isValidId(data.updatedByUid) &&
       data.updatedAt is timestamp;
+    }
+
+    function isValidPasscodeSession(data) {
+      return data.keys().hasAll(['uid', 'passcode', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'passcode', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.passcode is string &&
+        data.passcode.size() >= 1 &&
+        data.passcode.size() <= 128 &&
+        hashing.sha256('postscript-correspondence-v1:' + data.passcode).toHexString().lower() ==
+          '0d4c4ee51a8fef7094c11fc36656383be0c3a5fcfff7262249b8b1515409397d' &&
+        data.createdAt is timestamp;
     }
 
     match /letters/{letterId} {
@@ -190,6 +211,19 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'restrictToAllowlist', 'allowedEmails', 'updatedByUid', 'updatedAt'
         ]);
+      allow delete: if false;
+    }
+
+    match /sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && request.auth.uid == sessionId;
+      allow list: if false;
+      allow create: if isValidId(sessionId) &&
+        isSignedIn() &&
+        request.auth.uid == sessionId &&
+        isValidPasscodeSession(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
       allow delete: if false;
     }
   }

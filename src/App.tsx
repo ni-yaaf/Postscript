@@ -12,19 +12,39 @@ import { SettingsPage } from './pages/SettingsPage';
 import type { AppSettings } from './types/letter';
 import { loadSettings, saveSettings } from './utils/storage';
 
+const GATE_STORAGE_KEY = 'postscript_gate_unlocked_v2';
+
 export default function App() {
   const { route, navigate } = useRouter();
-  const { cloudLetters, myCloudDrafts, cloudLoading } = useFirebase();
+  const {
+    authReady,
+    sessionChecking,
+    sessionAuthorized,
+    cloudLetters,
+    myCloudDrafts,
+    cloudLoading,
+  } = useFirebase();
 
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [unlocked, setUnlocked] = useState<boolean>(() => {
     try {
-      return sessionStorage.getItem('postscript_gate_unlocked_v1') === '1';
+      return sessionStorage.getItem(GATE_STORAGE_KEY) === '1';
     } catch {
       return false;
     }
   });
+
+  useEffect(() => {
+    if (sessionAuthorized && !unlocked) {
+      try {
+        sessionStorage.setItem(GATE_STORAGE_KEY, '1');
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
+      setUnlocked(true);
+    }
+  }, [sessionAuthorized, unlocked]);
 
   const addToast = useCallback(
     (text: string, tone: ToastMessage['tone'] = 'neutral') => {
@@ -73,13 +93,16 @@ export default function App() {
     );
   }, [settings, handleUpdateSettings, addToast]);
 
+  const needsPasswordGate =
+    !unlocked || (authReady && !sessionChecking && !sessionAuthorized);
+
   const renderPage = () => {
-    if (!unlocked) {
+    if (needsPasswordGate) {
       return (
         <PasswordGate
           onUnlock={() => {
             try {
-              sessionStorage.setItem('postscript_gate_unlocked_v1', '1');
+              sessionStorage.setItem(GATE_STORAGE_KEY, '1');
             } catch {
               // Ignore sessionStorage restrictions
             }

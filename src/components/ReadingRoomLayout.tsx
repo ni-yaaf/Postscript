@@ -1,7 +1,6 @@
 import React from 'react';
-import { Feather, Flame, LogIn, LogOut, Sun } from 'lucide-react';
+import { Feather, Flame, LogOut, Sun } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
-import { formatAuthError } from '../firebase';
 import type { AppRoute } from '../hooks/useRouter';
 import type { PaperStyleOption } from '../types/letter';
 
@@ -24,23 +23,12 @@ export const ReadingRoomLayout: React.FC<ReadingRoomLayoutProps> = ({
   onToast,
   children,
 }) => {
-  const { user, signingIn, signInWithGoogle, signOut } = useFirebase();
+  const { user, signOut } = useFirebase();
+  const isGoogleUser = Boolean(user && !user.isAnonymous);
 
-  const handleAuthAction = async () => {
-    if (user) {
-      await signOut();
-      onToast?.('Signed out.', 'neutral');
-      return;
-    }
-    try {
-      await signInWithGoogle();
-      onToast?.('Signed in. Live letters synced.', 'success');
-    } catch (err) {
-      const friendly = formatAuthError(err);
-      if (friendly) {
-        onToast?.(friendly, 'error');
-      }
-    }
+  const handleSignOut = async () => {
+    await signOut();
+    onToast?.('Signed out.', 'neutral');
   };
 
   return (
@@ -70,29 +58,17 @@ export const ReadingRoomLayout: React.FC<ReadingRoomLayoutProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={handleAuthAction}
-              disabled={signingIn}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] px-3 py-1.5 text-xs font-medium text-[var(--ps-text-secondary)] transition-colors hover:bg-[var(--ps-surface)] hover:text-[var(--ps-text)] whitespace-nowrap shrink-0 disabled:opacity-50"
-              title={
-                user
-                  ? `Signed in as ${user.displayName || user.email || 'Google user'}`
-                  : 'Sign in with Google'
-              }
-            >
-              {user ? (
-                <>
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Sign out</span>
-                </>
-              ) : (
-                <>
-                  <LogIn className="h-3.5 w-3.5" />
-                  <span>{signingIn ? 'Signing in…' : 'Sign in'}</span>
-                </>
-              )}
-            </button>
+            {isGoogleUser && (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] px-3 py-1.5 text-xs font-medium text-[var(--ps-text-secondary)] transition-colors hover:bg-[var(--ps-surface)] hover:text-[var(--ps-text)] whitespace-nowrap shrink-0"
+                title={`Signed in as ${user?.displayName || user?.email || 'Owner'}`}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Sign out</span>
+              </button>
+            )}
 
             {!hideComposeButton && (
               <button

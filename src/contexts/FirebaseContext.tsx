@@ -7,15 +7,20 @@ import React, {
 } from 'react';
 import {
   onAuthStateChanged,
+  signInAnonymously,
   signInWithPopup,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
 import {
   collection,
+  doc,
+  getDoc,
   limit,
   onSnapshot,
   query,
+  serverTimestamp,
+  setDoc,
   where,
 } from 'firebase/firestore';
 import {
@@ -31,12 +36,15 @@ import { cloudDocToPublicLetter } from '../utils/cloudLetters';
 
 interface FirebaseContextValue {
   authReady: boolean;
+  sessionChecking: boolean;
+  sessionAuthorized: boolean;
   user: User | null;
   isAdmin: boolean;
   signingIn: boolean;
   cloudLetters: PublicLetter[];
   myCloudDrafts: PublicLetter[];
   cloudLoading: boolean;
+  unlockWithPasscode: (passcode: string) => Promise<void>;
   signInWithGoogle: () => Promise<User | null>;
   signOut: () => Promise<void>;
 }
@@ -48,6 +56,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
 }) => {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [authorizedAnonUid, setAuthorizedAnonUid] = useState<string | null>(
+    null
+  );
+  const [sessionChecking, setSessionChecking] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
   const [cloudLetters, setCloudLetters] = useState<PublicLetter[]>([]);
   const [myCloudDrafts, setMyCloudDrafts] = useState<PublicLetter[]>([]);
@@ -63,9 +75,17 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
       setUser(nextUser);
       setAuthReady(true);
       if (!nextUser) {
+        setAuthorizedAnonUid(null);
+        setSessionChecking(false);
         setCloudLetters([]);
         setMyCloudDrafts([]);
         setCloudLoading(false);
+      } else if (nextUser.emailVerified) {
+        setSessionChecking(false);
+      } else if (nextUser.isAnonymous) {
+        setSessionChecking(true);
+      } else {
+        setSessionChecking(false);
       }
     });
     return unsubscribe;
@@ -73,9 +93,48 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const uid = user?.uid;
   const emailVerified = Boolean(user?.emailVerified);
+  const isAnonymous = Boolean(user?.isAnonymous);
 
   useEffect(() => {
-    if (!authReady || !uid || !emailVerified) {
+    if (!authReady) return;
+    if (!uid || emailVerified || !isAnonymous) {
+      setSessionChecking(false);
+      return;
+    }
+    if (authorizedAnonUid === uid) {
+      setSessionChecking(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSessionChecking(true);
+    getDoc(doc(db, 'sessions', uid))
+      .then((snap) => {
+        if (cancelled) return;
+        if (snap.exists()) {
+          setAuthorizedAnonUid(uid);
+        }
+      })
+      .catch(() => {
+        // Leave authorizedAnonUid unset so PasswordGate can re-establish the session
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setSessionChecking(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, uid, emailVerified, isAnonymous, authorizedAnonUid]);
+
+  const sessionAuthorized = Boolean(
+    uid && (emailVerified || (isAnonymous && authorizedAnonUid === uid))
+  );
+
+  useEffect(() => {
+    if (!authReady || !uid || !sessionAuthorized) {
       setCloudLetters([]);
       setMyCloudDrafts([]);
       setCloudLoading(false);
@@ -154,7 +213,50 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
       unsubLive();
       unsubDrafts();
     };
-  }, [authReady, uid, emailVerified]);
+  }, [authReady, uid, sessionAuthorized]);
+
+  const unlockWithPasscode = useCallback(
+    async (passcode: string): Promise<void> => {
+      let activeUser = auth.currentUser;
+      if (!activeUser) {
+        try {
+          const cred = await signInAnonymously(auth);
+          activeUser = cred.user;
+        } catch (err) {
+          const code =
+            err && typeof err === 'object' && 'code' in err
+              ? String((err as { code?: unknown }).code)
+              : '';
+          if (
+            code === 'auth/operation-not-allowed' ||
+            code === 'auth/admin-restricted-operation'
+          ) {
+            throw new Error(
+              'Anonymous sign-in is not enabled in Firebase Console yet. Enable it under Authentication → Sign-in method → Anonymous.'
+            );
+          }
+          throw err;
+        }
+      }
+
+      if (activeUser.emailVerified) {
+        return;
+      }
+
+      const sessionRef = doc(db, 'sessions', activeUser.uid);
+      const existingSnap = await getDoc(sessionRef);
+      if (!existingSnap.exists()) {
+        await setDoc(sessionRef, {
+          uid: activeUser.uid,
+          passcode,
+          createdAt: serverTimestamp(),
+        });
+      }
+      setAuthorizedAnonUid(activeUser.uid);
+      setSessionChecking(false);
+    },
+    []
+  );
 
   const signInWithGoogle = useCallback(async (): Promise<User | null> => {
     setSigningIn(true);
@@ -168,6 +270,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const signOut = useCallback(async (): Promise<void> => {
     await firebaseSignOut(auth);
+    setAuthorizedAnonUid(null);
   }, []);
 
   const isAdmin = Boolean(
@@ -180,12 +283,15 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
     <FirebaseContext.Provider
       value={{
         authReady,
+        sessionChecking,
+        sessionAuthorized,
         user,
         isAdmin,
         signingIn,
         cloudLetters,
         myCloudDrafts,
         cloudLoading,
+        unlockWithPasscode,
         signInWithGoogle,
         signOut,
       }}

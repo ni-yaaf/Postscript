@@ -10,6 +10,7 @@ interface SimAuth {
   uid: string;
   email: string;
   emailVerified: boolean;
+  hasPasscodeSession?: boolean;
 }
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -42,21 +43,58 @@ const REQUIRED_LETTER_KEYS = [
 const SERVER_TIME_SENTINEL = '__SERVER_TIME__';
 
 const PARTNER_EMAIL = 'sara@uberkreativ.com';
+const PASSCODE_SALT = 'postscript-correspondence-v1:';
+const EXPECTED_PASSCODE_HASH =
+  '0d4c4ee51a8fef7094c11fc36656383be0c3a5fcfff7262249b8b1515409397d';
+
+function validateSessionCreate(
+  auth: SimAuth | null,
+  sessionId: string,
+  payload: Record<string, unknown>,
+  sha256Hex: (input: string) => string
+): ValidationResult {
+  if (!auth) {
+    return { allowed: false, reason: 'Unauthenticated session create rejected' };
+  }
+  if (!VALID_ID_RE.test(sessionId) || auth.uid !== sessionId) {
+    return { allowed: false, reason: 'Session ID must match auth.uid' };
+  }
+  const keys = Object.keys(payload);
+  if (
+    keys.length !== 3 ||
+    !keys.includes('uid') ||
+    !keys.includes('passcode') ||
+    !keys.includes('createdAt')
+  ) {
+    return { allowed: false, reason: 'Invalid session keys' };
+  }
+  if (payload.uid !== auth.uid || payload.createdAt !== SERVER_TIME_SENTINEL) {
+    return { allowed: false, reason: 'Session UID or timestamp invalid' };
+  }
+  if (typeof payload.passcode !== 'string' || payload.passcode.length < 1) {
+    return { allowed: false, reason: 'Missing passcode' };
+  }
+  if (sha256Hex(`${PASSCODE_SALT}${payload.passcode}`) !== EXPECTED_PASSCODE_HASH) {
+    return { allowed: false, reason: 'Invalid room passcode rejected' };
+  }
+  return { allowed: true };
+}
 
 function validateLetterCreate(
   auth: SimAuth | null,
   letterId: string,
   payload: Record<string, unknown>
 ): ValidationResult {
-  if (!auth || !auth.emailVerified) {
-    return { allowed: false, reason: 'Unauthenticated or unverified email' };
+  if (!auth) {
+    return { allowed: false, reason: 'Unauthenticated write rejected' };
   }
   const normalizedEmail = auth.email.toLowerCase();
-  const isOwner = normalizedEmail === ADMIN_EMAIL;
-  const isPartner = normalizedEmail === PARTNER_EMAIL;
-  const isAllowed = isOwner || isPartner;
+  const isOwner = auth.emailVerified && normalizedEmail === ADMIN_EMAIL;
+  const isPartner = auth.emailVerified && normalizedEmail === PARTNER_EMAIL;
+  const isPasscodeUser = Boolean(auth.hasPasscodeSession);
+  const isAllowed = isOwner || isPartner || isPasscodeUser;
   if (!isAllowed) {
-    return { allowed: false, reason: 'Email not in fail-closed allowlist' };
+    return { allowed: false, reason: 'Not an approved correspondent or unlocked session' };
   }
   if (!VALID_ID_RE.test(letterId)) {
     return { allowed: false, reason: 'Invalid letterId path variable' };
@@ -148,6 +186,18 @@ function runSuite(): void {
     email: 'sara@uberkreativ.com',
     emailVerified: true,
   };
+  const unlockedAnonUser: SimAuth = {
+    uid: 'anon_neonate_456',
+    email: '',
+    emailVerified: false,
+    hasPasscodeSession: true,
+  };
+  const unverifiedAnonWithoutSession: SimAuth = {
+    uid: 'anon_stranger_789',
+    email: '',
+    emailVerified: false,
+    hasPasscodeSession: false,
+  };
   const outsiderUser: SimAuth = {
     uid: 'user_stranger_999',
     email: 'stranger@gmail.com',
@@ -159,11 +209,56 @@ function runSuite(): void {
     emailVerified: false,
   };
 
+  const mockSha = (input: string) =>
+    input === `${PASSCODE_SALT}Cai-Wei` ? EXPECTED_PASSCODE_HASH : '0000';
+
   const cases: Array<{ name: string; passIfAllowed: boolean; res: ValidationResult }> = [
     {
       name: 'Valid verified partner publish succeeds',
       passIfAllowed: true,
       res: validateLetterCreate(verifiedUser, 'ltr_test_01', makeValidPayload(verifiedUser.uid)),
+    },
+    {
+      name: 'Passcode-unlocked anonymous session can publish without Google signup',
+      passIfAllowed: true,
+      res: validateLetterCreate(unlockedAnonUser, 'ltr_test_01', makeValidPayload(unlockedAnonUser.uid)),
+    },
+    {
+      name: 'Valid passcode session create succeeds',
+      passIfAllowed: true,
+      res: validateSessionCreate(
+        unverifiedAnonWithoutSession,
+        unverifiedAnonWithoutSession.uid,
+        {
+          uid: unverifiedAnonWithoutSession.uid,
+          passcode: 'Cai-Wei',
+          createdAt: SERVER_TIME_SENTINEL,
+        },
+        mockSha
+      ),
+    },
+    {
+      name: 'Wrong passcode session create rejected',
+      passIfAllowed: false,
+      res: validateSessionCreate(
+        unverifiedAnonWithoutSession,
+        unverifiedAnonWithoutSession.uid,
+        {
+          uid: unverifiedAnonWithoutSession.uid,
+          passcode: 'wrong-pass',
+          createdAt: SERVER_TIME_SENTINEL,
+        },
+        mockSha
+      ),
+    },
+    {
+      name: 'Anonymous user without passcode session rejected',
+      passIfAllowed: false,
+      res: validateLetterCreate(
+        unverifiedAnonWithoutSession,
+        'ltr_test_01',
+        makeValidPayload(unverifiedAnonWithoutSession.uid)
+      ),
     },
     {
       name: 'Unapproved outsider email rejected',

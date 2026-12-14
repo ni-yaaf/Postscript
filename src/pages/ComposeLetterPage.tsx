@@ -10,7 +10,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
-import { formatAuthError } from '../firebase';
 import type { AppRoute } from '../hooks/useRouter';
 import type {
   AppSettings,
@@ -57,8 +56,7 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
   onNavigate,
   onToast,
 }) => {
-  const { authReady, user, isAdmin, signingIn, signInWithGoogle } =
-    useFirebase();
+  const { authReady, user, isAdmin } = useFirebase();
 
   const isEditing = Boolean(existingCloudLetter);
   const isEditingPublished = existingCloudLetter?.status === 'published';
@@ -275,36 +273,27 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
 
     setSavingDraft(true);
     try {
-      let activeUser = user;
-      if (!activeUser) {
-        activeUser = await signInWithGoogle();
-      }
-      if (!activeUser) {
-        onToast('Sign in with Google to save your draft to the cloud.', 'neutral');
+      if (!user) {
+        onToast('Please unlock Postscript first before saving.', 'error');
         return;
       }
 
-      const result = await saveCloudDraft(buildPayload(), activeUser);
+      const result = await saveCloudDraft(buildPayload(), user);
       setCloudId(result.id);
       try {
         localStorage.removeItem(COMPOSE_DRAFT_KEY);
       } catch {
         // Ignore
       }
-      onToast('Draft saved privately to your cloud account.', 'success');
+      onToast('Draft saved privately.', 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      const friendly = formatAuthError(err);
-      if (friendly) {
-        onToast(friendly, 'error');
-      } else {
-        onToast(
-          msg && !msg.startsWith('{')
-            ? msg
-            : 'Could not save draft right now.',
-          'error'
-        );
-      }
+      onToast(
+        msg && !msg.startsWith('{')
+          ? msg
+          : 'Could not save draft right now.',
+        'error'
+      );
     } finally {
       setSavingDraft(false);
     }
@@ -322,16 +311,12 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
 
     setPublishing(true);
     try {
-      let activeUser = user;
-      if (!activeUser) {
-        activeUser = await signInWithGoogle();
-      }
-      if (!activeUser) {
-        onToast('Sign in with Google to publish your letter.', 'neutral');
+      if (!user) {
+        onToast('Please unlock Postscript first before publishing.', 'error');
         return;
       }
 
-      const result = await publishLetterToCloud(buildPayload(), activeUser);
+      const result = await publishLetterToCloud(buildPayload(), user);
 
       try {
         localStorage.removeItem(COMPOSE_DRAFT_KEY);
@@ -352,25 +337,12 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (
-        msg.includes('popup-closed') ||
-        msg.includes('cancelled-popup') ||
-        msg.includes('unauthorized-domain') ||
-        msg.includes('popup-blocked')
-      ) {
-        const friendly = formatAuthError(err);
-        onToast(
-          friendly || 'Sign-in was cancelled. Click Publish whenever you’re ready.',
-          friendly ? 'error' : 'neutral'
-        );
-      } else {
-        onToast(
-          msg && !msg.startsWith('{')
-            ? msg
-            : 'Could not publish right now. Please try again.',
-          'error'
-        );
-      }
+      onToast(
+        msg && !msg.startsWith('{')
+          ? msg
+          : 'Could not publish right now. Please try again.',
+        'error'
+      );
     } finally {
       setPublishing(false);
     }
@@ -556,7 +528,7 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
             <button
               type="button"
               onClick={handleSaveCloudDraft}
-              disabled={savingDraft || publishing || signingIn}
+              disabled={savingDraft || publishing}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] bg-[var(--ps-surface)] px-4 py-2 text-xs font-medium text-[var(--ps-text)] hover:border-[var(--ps-accent)] disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <Save className="h-3.5 w-3.5 text-[var(--ps-accent)]" />
@@ -567,12 +539,12 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
           <button
             type="button"
             onClick={handlePublish}
-            disabled={publishing || savingDraft || signingIn}
+            disabled={publishing || savingDraft}
             className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[var(--ps-seal)] px-5 py-2 text-sm font-medium text-[#FAF4E9] transition-opacity hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Send className="h-4 w-4" />
             <span>
-              {publishing || signingIn
+              {publishing
                 ? 'Publishing…'
                 : isEditingPublished
                   ? 'Save & Update'
@@ -754,12 +726,12 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
           <button
             type="button"
             onClick={handlePublish}
-            disabled={publishing || savingDraft || signingIn}
+            disabled={publishing || savingDraft}
             className="inline-flex min-h-[44px] items-center gap-2.5 rounded-lg bg-[var(--ps-seal)] px-6 py-2.5 text-sm font-medium text-[#FAF4E9] transition-opacity hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <WaxSealMark className="h-5 w-5" />
             <span>
-              {publishing || signingIn
+              {publishing
                 ? 'Sealing & publishing…'
                 : isEditingPublished
                   ? 'Save & Update Letter'
@@ -767,13 +739,6 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
             </span>
           </button>
         </div>
-
-        {!user && (
-          <p className="mt-3 text-right text-xs text-[var(--ps-sheet-muted)]">
-            Clicking Publish or Save Draft will ask you to sign in with Google
-            once so your letter stays synced privately.
-          </p>
-        )}
       </article>
 
       <ConfirmModal

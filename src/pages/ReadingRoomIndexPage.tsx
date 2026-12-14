@@ -2,11 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Edit3,
-  LogIn,
   Trash2,
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
-import { ADMIN_EMAIL, formatAuthError, PARTNER_EMAIL } from '../firebase';
+import { ADMIN_EMAIL, PARTNER_EMAIL } from '../firebase';
 import type { AppRoute } from '../hooks/useRouter';
 import type { PublicLetter } from '../types/letter';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -41,8 +40,6 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
     cloudLetters,
     myCloudDrafts,
     cloudLoading,
-    signingIn,
-    signInWithGoogle,
   } = useFirebase();
 
   const [directionFilter, setDirectionFilter] =
@@ -103,21 +100,6 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
     (l) => l.direction === 'from-neonate'
   );
 
-  const handleSignIn = async () => {
-    try {
-      await signInWithGoogle();
-      onToast?.('Signed in. Cloud letters synced.', 'success');
-    } catch (err) {
-      const friendly = formatAuthError(err);
-      if (friendly) {
-        onToast?.(friendly, 'error');
-      }
-    }
-  };
-
-  const showStandaloneSignInInvitation =
-    !user && !cloudLoading && displayedLetters.length === 0;
-
   const featuredLetter =
     displayedLetters.length > 0 ? displayedLetters[0] : undefined;
   const earlierLetters =
@@ -165,32 +147,9 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
 
       <NotebookDivider variant="botanical" className="my-10" />
 
-      {!user && !showStandaloneSignInInvitation && (
-        <div className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)] px-5 py-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-[var(--ps-text)]">
-              Private correspondence · Sign in with your approved Google account
-            </p>
-            <p className="mt-0.5 text-xs text-[var(--ps-text-secondary)]">
-              Sign in once to read newly synced letters, save cloud drafts, or
-              write back.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleSignIn}
-            disabled={signingIn}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] bg-[var(--ps-surface)] px-4 py-1.5 text-xs font-medium text-[var(--ps-text)] transition-colors hover:border-[var(--ps-accent)] whitespace-nowrap shrink-0 disabled:opacity-50"
-          >
-            <LogIn className="h-3.5 w-3.5 text-[var(--ps-accent)]" />
-            <span>{signingIn ? 'Signing in…' : 'Sign in with Google'}</span>
-          </button>
-        </div>
-      )}
-
       {isAdmin && (
         <p className="mb-6 text-center text-xs text-[var(--ps-text-muted)]">
-          Private to {ADMIN_EMAIL} &amp; {PARTNER_EMAIL}
+          Private to {ADMIN_EMAIL} &amp; room password
           {extraAllowedEmails.length > 0
             ? ` (+ ${extraAllowedEmails.join(', ')})`
             : ''}
@@ -306,37 +265,6 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
           <p className="font-serif-editorial text-xl text-[var(--ps-sheet-ink-2)]">
             Opening the reading room…
           </p>
-        </div>
-      ) : showStandaloneSignInInvitation ? (
-        <div className="envelope-card animate-letter-unfold relative mx-auto max-w-xl overflow-hidden rounded-xl px-7 py-11 text-center sm:px-12 sm:py-12">
-          <div
-            className="envelope-flap pointer-events-none absolute inset-x-0 top-0 h-16"
-            aria-hidden="true"
-          />
-          <BotanicalSprig className="relative mx-auto mb-3 h-11 w-11 text-[var(--ps-sheet-olive)] opacity-85" />
-          <p className="relative font-handwritten text-2xl text-[var(--ps-sheet-accent)]">
-            Sealed for Unc &amp; {recipientLabel}
-          </p>
-          <h2 className="relative mt-1 font-serif-editorial text-3xl font-medium text-[var(--ps-sheet-ink)] [text-wrap:balance]">
-            Your shared letters are waiting inside.
-          </h2>
-          <p className="relative mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-[var(--ps-sheet-ink-2)]">
-            Sign in with your approved Google account to open your private
-            letters, read replies, and write back.
-          </p>
-          <div className="relative mt-7 flex justify-center">
-            <button
-              type="button"
-              onClick={handleSignIn}
-              disabled={signingIn}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[var(--ps-seal)] px-6 py-2.5 text-sm font-medium text-[#FAF4E9] transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 disabled:opacity-50"
-            >
-              <LogIn className="h-4 w-4" />
-              <span>
-                {signingIn ? 'Signing in…' : 'Sign in with Google'}
-              </span>
-            </button>
-          </div>
         </div>
       ) : !featuredLetter ? (
         <div className="stationery-sheet rounded-xl p-10 text-center">

@@ -128,12 +128,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 Private Cloud Access
               </h2>
               <p className="mt-1 text-xs text-[var(--ps-text-muted)]">
-                Sign in with your approved Google account to read, draft, and
-                publish letters between Unc and {settings.recipientLabel || 'Neonate'}.
+                Unlocked with the shared room password—both Unc and{' '}
+                {settings.recipientLabel || 'Neonate'} can read, draft, and
+                publish letters with no sign-up required.
               </p>
             </div>
 
-            {user ? (
+            {user && !user.isAnonymous ? (
               <div className="flex items-center gap-3">
                 <span className="text-xs text-[var(--ps-text-secondary)]">
                   {user.email || user.displayName}
@@ -160,10 +161,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   }
                 }}
                 disabled={signingIn}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[var(--ps-accent)] px-4 py-1.5 text-xs font-medium text-[#14110F] hover:bg-[var(--ps-accent-hover)] whitespace-nowrap shrink-0 disabled:opacity-50"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--ps-border)] px-3.5 py-1.5 text-xs font-medium text-[var(--ps-text-secondary)] hover:bg-[var(--ps-bg-secondary)] hover:text-[var(--ps-text)] whitespace-nowrap shrink-0 disabled:opacity-50"
               >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>{signingIn ? 'Signing in…' : 'Sign in with Google'}</span>
+                <LogIn className="h-3.5 w-3.5 text-[var(--ps-accent)]" />
+                <span>
+                  {signingIn ? 'Signing in…' : 'Owner Sign-In (Google)'}
+                </span>
               </button>
             )}
           </div>
@@ -174,12 +177,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 <ShieldCheck className="mt-0.5 h-4 w-4 text-[var(--ps-accent)] shrink-0" />
                 <div>
                   <p className="text-sm font-medium text-[var(--ps-text)]">
-                    Private two-person lock (enforced)
+                    Private correspondence lock (enforced)
                   </p>
                   <p className="text-xs text-[var(--ps-text-muted)]">
-                    Only <strong>{ADMIN_EMAIL}</strong> (Unc) and{' '}
-                    <strong>{PARTNER_EMAIL}</strong> (Neonate) can read, draft,
-                    or publish letters. Everyone else is blocked automatically.
+                    Accessible via the shared room password (no sign-up needed
+                    for {settings.recipientLabel || 'Neonate'}) and verified
+                    owner account <strong>{ADMIN_EMAIL}</strong>.
                   </p>
                 </div>
               </div>

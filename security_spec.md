@@ -2,7 +2,7 @@
 
 ## Phase 1: Data Invariants
 1. **Identity Integrity**: Every letter document in `/letters/{letterId}` MUST bind `authorUid == request.auth.uid` on creation and preserve `authorUid == existing().authorUid` immutably on update.
-2. **Fail-Closed Correspondent Allowlist**: Every read and write on `/letters/{letterId}` MUST require `request.auth != null && request.auth.token.email_verified == true` AND match either Unc (`niyaaf18@gmail.com`), Neonate (`sara@uberkreativ.com`), or an email explicitly listed in `/config/access.allowedEmails` (fail-closed by default).
+2. **Fail-Closed Correspondent & Passcode Session Gate**: Every read and write on `/letters/{letterId}` MUST require `request.auth != null` AND match either a verified correspondent (`niyaaf18@gmail.com`, `sara@uberkreativ.com`, or admin-allowlisted email with `email_verified == true`) OR hold a valid `/sessions/{request.auth.uid}` record minted strictly by verifying the salted SHA-256 hash of the room passcode in `firestore.rules`.
 3. **Draft Privacy**: Documents with `status == 'draft'` or `status == 'unpublished'` MUST NEVER be readable (`get` or `list`) by anyone other than the author (`authorUid == request.auth.uid`) or the bootstrapped admin (`niyaaf18@gmail.com`).
 4. **PII Isolation**: `/letters/{letterId}` MUST NOT store email addresses, phone numbers, or addresses. `/config/access` (which stores optional `allowedEmails`) MUST be readable and writable ONLY by the verified admin.
 5. **Temporal Integrity**: `createdAt` and `updatedAt` MUST equal `request.time` on creation; `createdAt` MUST remain immutable and `updatedAt` MUST equal `request.time` on update.

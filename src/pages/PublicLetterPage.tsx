@@ -163,8 +163,7 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
           This letter is unavailable.
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-[var(--ps-text-secondary)]">
-          It may have been unpublished, or you may need to sign in with Google
-          to view newly synced letters.
+          It may have been unpublished or moved out of the Reading Room.
         </p>
         <button
           type="button"

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock } from 'lucide-react';
+import { useFirebase } from '../contexts/FirebaseContext';
 import { BotanicalSprig, NotebookDivider, WaxSealMark } from './Ornament';
 import { verifyAppPasscode } from '../utils/passcode';
 
@@ -8,6 +9,7 @@ interface PasswordGateProps {
 }
 
 export const PasswordGate: React.FC<PasswordGateProps> = ({ onUnlock }) => {
+  const { unlockWithPasscode } = useFirebase();
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -20,13 +22,15 @@ export const PasswordGate: React.FC<PasswordGateProps> = ({ onUnlock }) => {
     setError(null);
     try {
       const ok = await verifyAppPasscode(password);
-      if (ok) {
-        onUnlock();
-      } else {
+      if (!ok) {
         setError('That password is incorrect. Please try again.');
+        return;
       }
-    } catch {
-      setError('Could not verify password right now.');
+      await unlockWithPasscode(password);
+      onUnlock();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setError(msg || 'Could not open Postscript right now.');
     } finally {
       setChecking(false);
     }
