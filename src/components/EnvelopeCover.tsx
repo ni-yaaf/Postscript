@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { PostmarkStamp, WaxSealMark } from './Ornament';
 import { formatReadableDate } from '../utils/text';
 
@@ -21,12 +22,46 @@ export const EnvelopeCover: React.FC<EnvelopeCoverProps> = ({
   redditPostTitle,
   onOpen,
 }) => {
+  const [isOpening, setIsOpening] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  const handleBreakSeal = () => {
+    if (isOpening) return;
+    setIsOpening(true);
+    timerRef.current = window.setTimeout(() => {
+      onOpen();
+    }, 240);
+  };
+
   return (
     <div className="mx-auto max-w-xl px-4 py-12 sm:py-20">
-      <div className="envelope-card animate-letter-unfold relative overflow-hidden rounded-xl px-7 py-10 sm:px-12 sm:py-14">
-        {/* Subtle envelope flap fold with crease shading */}
-        <div
-          className="envelope-flap pointer-events-none absolute inset-x-0 top-0 h-20"
+      <motion.div
+        initial={{ opacity: 0, y: 12, scale: 0.985 }}
+        animate={
+          isOpening
+            ? { opacity: 0.92, y: -6, scale: 1.01 }
+            : { opacity: 1, y: 0, scale: 1 }
+        }
+        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        className="envelope-card group relative overflow-hidden rounded-xl px-7 py-10 sm:px-12 sm:py-14"
+      >
+        {/* Subtle envelope flap fold that lifts slightly on hover and opens when seal is broken */}
+        <motion.div
+          animate={
+            isOpening
+              ? { rotateX: -155, opacity: 0.25 }
+              : { rotateX: 0, opacity: 1 }
+          }
+          transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+          className="envelope-flap pointer-events-none absolute inset-x-0 top-0 h-20 origin-top"
           aria-hidden="true"
         />
 
@@ -66,19 +101,22 @@ export const EnvelopeCover: React.FC<EnvelopeCoverProps> = ({
 
         {/* Interactive Wax Seal Opening Button */}
         <div className="relative flex flex-col items-center gap-3 pt-2">
-          <button
+          <motion.button
             type="button"
-            onClick={onOpen}
-            className="group inline-flex min-h-[48px] items-center gap-3 rounded-lg border border-[var(--ps-seal)]/45 bg-[var(--ps-seal)]/10 px-6 py-2.5 text-sm font-medium text-[var(--ps-seal)] transition-all hover:border-[var(--ps-seal)] hover:bg-[var(--ps-seal)] hover:text-[#FAF4E9] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ps-seal)]"
+            onClick={handleBreakSeal}
+            disabled={isOpening}
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.97 }}
+            className="group/btn inline-flex min-h-[48px] items-center gap-3 rounded-lg border border-[var(--ps-seal)]/45 bg-[var(--ps-seal)]/10 px-6 py-2.5 text-sm font-medium text-[var(--ps-seal)] transition-colors hover:border-[var(--ps-seal)] hover:bg-[var(--ps-seal)] hover:text-[#FAF4E9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ps-seal)] disabled:opacity-90"
           >
-            <WaxSealMark className="h-6 w-6 transition-transform duration-200 group-hover:scale-105" />
-            <span>Open letter</span>
-          </button>
+            <WaxSealMark className="h-6 w-6 transition-transform duration-200 group-hover/btn:rotate-12 group-hover/btn:scale-105" />
+            <span>{isOpening ? 'Opening…' : 'Open letter'}</span>
+          </motion.button>
           <span className="font-handwritten text-base text-[var(--ps-sheet-muted)]">
             A page kept just for you
           </span>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 };

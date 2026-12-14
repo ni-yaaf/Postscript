@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Edit3,
   LogIn,
@@ -278,13 +279,21 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setDirectionFilter(tab.id)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`relative rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-[var(--ps-surface)] text-[var(--ps-accent)] shadow-sm'
+                      ? 'text-[var(--ps-accent)]'
                       : 'text-[var(--ps-text-secondary)] hover:text-[var(--ps-text)]'
                   }`}
                 >
-                  {tab.label}
+                  {active && (
+                    <motion.span
+                      layoutId="reading-room-filter-pill"
+                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      className="absolute inset-0 rounded-md bg-[var(--ps-surface)] shadow-sm"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{tab.label}</span>
                 </button>
               );
             })}
@@ -356,10 +365,15 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
             );
 
             return (
-              <article
+              <motion.article
+                key={letter.id || letter.slug}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                whileHover={{ y: -2 }}
+                transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
                 className={`stationery-sheet ${
                   earlierLetters.length > 0 ? 'stationery-sheet-stacked' : ''
-                } rounded-xl px-6 py-8 hover:-translate-y-0.5 sm:px-10 sm:py-9`}
+                } rounded-xl px-6 py-8 sm:px-10 sm:py-9`}
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
@@ -459,7 +473,7 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                     </button>
                   )}
                 </div>
-              </article>
+              </motion.article>
             );
           })()}
 
@@ -477,7 +491,7 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
               </div>
 
               <div className="space-y-4">
-                {earlierLetters.map((letter) => {
+                {earlierLetters.map((letter, index) => {
                   const isUnread = !readSlugs.has(letter.slug);
                   const { isFromNeonate, author, recipient } =
                     getParticipants(letter);
@@ -489,8 +503,16 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                   );
 
                   return (
-                    <article
+                    <motion.article
                       key={letter.id || letter.slug}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      whileHover={{ y: -1 }}
+                      transition={{
+                        duration: 0.22,
+                        delay: Math.min(index * 0.045, 0.25),
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
                       className="rounded-xl border border-[var(--ps-border)] bg-[var(--ps-bg-secondary)]/75 px-6 py-6 transition-colors hover:border-[var(--ps-accent)]/50 sm:px-8"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ps-text-muted)] tabular-nums">
@@ -574,7 +596,7 @@ export const ReadingRoomIndexPage: React.FC<ReadingRoomIndexPageProps> = ({
                           </button>
                         )}
                       </div>
-                    </article>
+                    </motion.article>
                   );
                 })}
               </div>

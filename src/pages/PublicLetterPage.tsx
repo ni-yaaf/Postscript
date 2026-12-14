@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -200,20 +201,6 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
     }
   };
 
-  if (!opened) {
-    return (
-      <EnvelopeCover
-        recipientLabel={displayRecipient}
-        authorLabel={displayAuthor}
-        tone={isFromNeonate ? 'neonate' : 'unc'}
-        title={letter.title}
-        publishedAt={letter.publishedAt}
-        redditPostTitle={letter.redditPost.title}
-        onOpen={handleOpenEnvelope}
-      />
-    );
-  }
-
   const shareUrl = buildPublicShareUrl(letter.slug, settings.siteBaseUrl);
   const safeHtml = sanitizeHtml(letter.contentHtml);
   const safeRedditUrl = sanitizeExternalUrl(letter.redditPost.url);
@@ -315,19 +302,44 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
         : 'text-[21px]';
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-16">
-      {/* Whisper-thin reading progress hairline */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 z-30 h-[2px]"
-      >
-        <div
-          ref={progressBarRef}
-          className="h-full w-full origin-left bg-[var(--ps-accent)] opacity-0 transition-opacity duration-200"
-        />
-      </div>
+    <AnimatePresence mode="wait">
+      {!opened ? (
+        <motion.div
+          key="envelope"
+          exit={{ opacity: 0, y: -8, scale: 0.985 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <EnvelopeCover
+            recipientLabel={displayRecipient}
+            authorLabel={displayAuthor}
+            tone={isFromNeonate ? 'neonate' : 'unc'}
+            title={letter.title}
+            publishedAt={letter.publishedAt}
+            redditPostTitle={letter.redditPost.title}
+            onOpen={handleOpenEnvelope}
+          />
+        </motion.div>
+      ) : (
+        <motion.div
+          key="letter-sheet"
+          initial={{ opacity: 0, y: 14, scale: 0.988 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 8, scale: 0.99 }}
+          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-16"
+        >
+          {/* Whisper-thin reading progress hairline */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-x-0 top-0 z-30 h-[2px]"
+          >
+            <div
+              ref={progressBarRef}
+              className="h-full w-full origin-left bg-[var(--ps-accent)] opacity-0 transition-opacity duration-200"
+            />
+          </div>
 
-      <article className="stationery-sheet animate-letter-unfold mx-auto max-w-2xl rounded-xl px-6 py-10 sm:px-12 sm:py-14">
+          <article className="stationery-sheet mx-auto max-w-2xl rounded-xl px-6 py-10 sm:px-12 sm:py-14">
         <header>
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -400,57 +412,65 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
                   </span>
                 </button>
 
-                {redditExpanded && (
-                  <div className="mt-4 border-t border-[var(--ps-sheet-border)] pt-4 text-sm leading-relaxed text-[var(--ps-sheet-ink-2)]">
-                    {cleanMetaParts.length > 0 && (
-                      <p className="mb-2.5 text-xs text-[var(--ps-sheet-muted)]">
-                        {cleanMetaParts.join(' · ')}
-                      </p>
-                    )}
-                    {letter.redditPost.content && (
-                      <p className="whitespace-pre-line">
-                        {letter.redditPost.content}
-                      </p>
-                    )}
-                    {safeImageUrl && !imageBroken && (
-                      <img
-                        src={safeImageUrl}
-                        alt="Original post attachment"
-                        referrerPolicy="no-referrer"
-                        onError={() => setImageBroken(true)}
-                        className="mt-3 max-h-72 rounded-lg border border-[var(--ps-sheet-border)] object-contain"
-                      />
-                    )}
-                    <div className="mt-3 flex flex-wrap items-center gap-4">
-                      {parentReplyLetter && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onNavigate({
-                              name: 'public-letter',
-                              slug: parentReplyLetter.slug,
-                            })
-                          }
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline whitespace-nowrap shrink-0"
-                        >
-                          <span>Read that letter</span>
-                          <ArrowRight className="h-3 w-3" />
-                        </button>
+                <AnimatePresence initial={false}>
+                  {redditExpanded && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      className="mt-4 border-t border-[var(--ps-sheet-border)] pt-4 text-sm leading-relaxed text-[var(--ps-sheet-ink-2)]"
+                    >
+                      {cleanMetaParts.length > 0 && (
+                        <p className="mb-2.5 text-xs text-[var(--ps-sheet-muted)]">
+                          {cleanMetaParts.join(' · ')}
+                        </p>
                       )}
-                      {safeRedditUrl && (
-                        <a
-                          href={safeRedditUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline whitespace-nowrap shrink-0"
-                        >
-                          <span>View original post</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
+                      {letter.redditPost.content && (
+                        <p className="whitespace-pre-line">
+                          {letter.redditPost.content}
+                        </p>
                       )}
-                    </div>
-                  </div>
-                )}
+                      {safeImageUrl && !imageBroken && (
+                        <img
+                          src={safeImageUrl}
+                          alt="Original post attachment"
+                          referrerPolicy="no-referrer"
+                          onError={() => setImageBroken(true)}
+                          className="mt-3 max-h-72 rounded-lg border border-[var(--ps-sheet-border)] object-contain"
+                        />
+                      )}
+                      <div className="mt-3 flex flex-wrap items-center gap-4">
+                        {parentReplyLetter && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNavigate({
+                                name: 'public-letter',
+                                slug: parentReplyLetter.slug,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline whitespace-nowrap shrink-0"
+                          >
+                            <span>Read that letter</span>
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        )}
+                        {safeRedditUrl && (
+                          <a
+                            href={safeRedditUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ps-sheet-accent)] hover:underline whitespace-nowrap shrink-0"
+                          >
+                            <span>View original post</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -711,15 +731,17 @@ export const PublicLetterPage: React.FC<PublicLetterPageProps> = ({
         onConfirm={handleConfirmUnpublish}
       />
 
-      <ConfirmModal
-        open={confirmDelete}
-        title="Delete this letter permanently?"
-        description={`"${letter.title}" will be permanently erased from cloud storage.`}
-        confirmLabel={deleting ? 'Deleting…' : 'Delete Permanently'}
-        destructive
-        onCancel={() => setConfirmDelete(false)}
-        onConfirm={handleConfirmDelete}
-      />
-    </div>
+          <ConfirmModal
+            open={confirmDelete}
+            title="Delete this letter permanently?"
+            description={`"${letter.title}" will be permanently erased from cloud storage.`}
+            confirmLabel={deleting ? 'Deleting…' : 'Delete Permanently'}
+            destructive
+            onCancel={() => setConfirmDelete(false)}
+            onConfirm={handleConfirmDelete}
+          />
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

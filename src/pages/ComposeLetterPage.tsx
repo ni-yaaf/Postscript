@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowLeft,
   Check,
@@ -409,8 +410,19 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
 
     return (
       <div className="mx-auto max-w-xl px-4 py-14 sm:py-20">
-        <div className="envelope-card animate-letter-unfold rounded-xl px-8 py-12 text-center">
-          <WaxSealMark className="mx-auto mb-4 h-10 w-10 text-[var(--ps-seal)]" />
+        <motion.div
+          initial={{ opacity: 0, y: 12, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          className="envelope-card rounded-xl px-8 py-12 text-center"
+        >
+          <motion.div
+            initial={{ scale: 0.7, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ duration: 0.26, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <WaxSealMark className="mx-auto mb-4 h-10 w-10 text-[var(--ps-seal)]" />
+          </motion.div>
           <p className="font-handwritten text-2xl text-[var(--ps-sheet-accent)]">
             {isEditingPublished ? 'Letter updated' : 'Sealed & sent'}
           </p>
@@ -452,14 +464,19 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
               All Letters
             </button>
           </div>
-        </div>
+        </motion.div>
       </div>
     );
   }
 
   if (distractionFree) {
     return (
-      <div className="fixed inset-0 z-40 overflow-y-auto bg-[var(--ps-bg)] px-4 py-8 sm:px-8">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.99 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        className="fixed inset-0 z-40 overflow-y-auto bg-[var(--ps-bg)] px-4 py-8 sm:px-8"
+      >
         <div className="mx-auto max-w-3xl">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--ps-text-muted)]">
             <span className="font-handwritten text-lg text-[var(--ps-accent)]">
@@ -505,7 +522,7 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
             />
           </div>
         </div>
-      </div>
+      </motion.div>
     );
   }
 
@@ -657,15 +674,23 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => handleSelectDirection(opt.id)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`relative rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? opt.id === 'from-neonate'
-                        ? 'bg-[var(--ps-sheet-bg)] text-[var(--ps-sheet-olive)] shadow-sm'
-                        : 'bg-[var(--ps-sheet-bg)] text-[var(--ps-sheet-accent)] shadow-sm'
+                        ? 'text-[var(--ps-sheet-olive)]'
+                        : 'text-[var(--ps-sheet-accent)]'
                       : 'text-[var(--ps-sheet-muted)] hover:text-[var(--ps-sheet-ink)]'
                   }`}
                 >
-                  {opt.label}
+                  {active && (
+                    <motion.span
+                      layoutId="compose-direction-pill"
+                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      className="absolute inset-0 rounded-md bg-[var(--ps-sheet-bg)] shadow-sm"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{opt.label}</span>
                 </button>
               );
             })}

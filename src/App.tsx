@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { MotionConfig, motion } from 'motion/react';
 import { PasswordGate } from './components/PasswordGate';
 import { ReadingRoomLayout } from './components/ReadingRoomLayout';
 import { ToastContainer, type ToastMessage } from './components/Toast';
@@ -72,9 +73,9 @@ export default function App() {
     );
   }, [settings, handleUpdateSettings, addToast]);
 
-  if (!unlocked) {
-    return (
-      <>
+  const renderPage = () => {
+    if (!unlocked) {
+      return (
         <PasswordGate
           onUnlock={() => {
             try {
@@ -85,20 +86,17 @@ export default function App() {
             setUnlocked(true);
           }}
         />
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-      </>
-    );
-  }
+      );
+    }
 
-  if (route.name === 'compose' || route.name === 'compose-edit') {
-    const existingCloudLetter =
-      route.name === 'compose-edit'
-        ? cloudLetters.find((l) => l.id === route.cloudId) ||
-          myCloudDrafts.find((l) => l.id === route.cloudId)
-        : undefined;
+    if (route.name === 'compose' || route.name === 'compose-edit') {
+      const existingCloudLetter =
+        route.name === 'compose-edit'
+          ? cloudLetters.find((l) => l.id === route.cloudId) ||
+            myCloudDrafts.find((l) => l.id === route.cloudId)
+          : undefined;
 
-    return (
-      <>
+      return (
         <ReadingRoomLayout
           showBackToCollection={true}
           hideComposeButton={true}
@@ -107,48 +105,52 @@ export default function App() {
           onNavigate={navigate}
           onToast={addToast}
         >
-          {route.name === 'compose-edit' && !existingCloudLetter ? (
-            <div className="mx-auto max-w-xl px-5 py-20 text-center">
-              <p className="font-serif-editorial text-2xl text-[var(--ps-text)]">
-                {cloudLoading
-                  ? 'Opening your letter…'
-                  : 'We could not find that letter to edit.'}
-              </p>
-              {!cloudLoading && (
-                <button
-                  type="button"
-                  onClick={() => navigate({ name: 'reading-room' })}
-                  className="mt-5 rounded-lg border border-[var(--ps-border)] px-4 py-2 text-sm font-medium text-[var(--ps-text)] hover:bg-[var(--ps-surface)]"
-                >
-                  Back to Reading Room
-                </button>
-              )}
-            </div>
-          ) : (
-            <ComposeLetterPage
-              settings={settings}
-              replyToTitle={
-                route.name === 'compose' ? route.replyToTitle : undefined
-              }
-              replyToSlug={
-                route.name === 'compose' ? route.replyToSlug : undefined
-              }
-              existingCloudLetter={existingCloudLetter}
-              onNavigate={navigate}
-              onToast={addToast}
-            />
-          )}
+          <motion.div
+            key={route.name === 'compose-edit' ? `edit-${route.cloudId}` : 'compose'}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {route.name === 'compose-edit' && !existingCloudLetter ? (
+              <div className="mx-auto max-w-xl px-5 py-20 text-center">
+                <p className="font-serif-editorial text-2xl text-[var(--ps-text)]">
+                  {cloudLoading
+                    ? 'Opening your letter…'
+                    : 'We could not find that letter to edit.'}
+                </p>
+                {!cloudLoading && (
+                  <button
+                    type="button"
+                    onClick={() => navigate({ name: 'reading-room' })}
+                    className="mt-5 rounded-lg border border-[var(--ps-border)] px-4 py-2 text-sm font-medium text-[var(--ps-text)] hover:bg-[var(--ps-surface)]"
+                  >
+                    Back to Reading Room
+                  </button>
+                )}
+              </div>
+            ) : (
+              <ComposeLetterPage
+                settings={settings}
+                replyToTitle={
+                  route.name === 'compose' ? route.replyToTitle : undefined
+                }
+                replyToSlug={
+                  route.name === 'compose' ? route.replyToSlug : undefined
+                }
+                existingCloudLetter={existingCloudLetter}
+                onNavigate={navigate}
+                onToast={addToast}
+              />
+            )}
+          </motion.div>
         </ReadingRoomLayout>
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-      </>
-    );
-  }
+      );
+    }
 
-  if (route.name === 'public-letter') {
-    const resolvedLetter = cloudLetters.find((l) => l.slug === route.slug);
+    if (route.name === 'public-letter') {
+      const resolvedLetter = cloudLetters.find((l) => l.slug === route.slug);
 
-    return (
-      <>
+      return (
         <ReadingRoomLayout
           showBackToCollection={true}
           paperStyle={settings.paperStyle}
@@ -166,14 +168,11 @@ export default function App() {
             onToast={addToast}
           />
         </ReadingRoomLayout>
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-      </>
-    );
-  }
+      );
+    }
 
-  if (route.name === 'settings') {
-    return (
-      <>
+    if (route.name === 'settings') {
+      return (
         <ReadingRoomLayout
           showBackToCollection={true}
           paperStyle={settings.paperStyle}
@@ -181,20 +180,24 @@ export default function App() {
           onNavigate={navigate}
           onToast={addToast}
         >
-          <SettingsPage
-            settings={settings}
-            onUpdateSettings={handleUpdateSettings}
-            onNavigate={navigate}
-            onToast={addToast}
-          />
+          <motion.div
+            key="settings"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <SettingsPage
+              settings={settings}
+              onUpdateSettings={handleUpdateSettings}
+              onNavigate={navigate}
+              onToast={addToast}
+            />
+          </motion.div>
         </ReadingRoomLayout>
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-      </>
-    );
-  }
+      );
+    }
 
-  return (
-    <>
+    return (
       <ReadingRoomLayout
         showBackToCollection={false}
         paperStyle={settings.paperStyle}
@@ -202,13 +205,26 @@ export default function App() {
         onNavigate={navigate}
         onToast={addToast}
       >
-        <ReadingRoomIndexPage
-          recipientLabel={settings.recipientLabel}
-          onNavigate={navigate}
-          onToast={addToast}
-        />
+        <motion.div
+          key="reading-room"
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <ReadingRoomIndexPage
+            recipientLabel={settings.recipientLabel}
+            onNavigate={navigate}
+            onToast={addToast}
+          />
+        </motion.div>
       </ReadingRoomLayout>
+    );
+  };
+
+  return (
+    <MotionConfig reducedMotion="user">
+      {renderPage()}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-    </>
+    </MotionConfig>
   );
 }
