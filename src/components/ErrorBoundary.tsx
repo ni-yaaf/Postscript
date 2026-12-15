@@ -31,7 +31,7 @@ export class ErrorBoundary extends React.Component<
     return {
       hasError: true,
       message: isPerm
-        ? 'This private correspondence is limited to approved Gmail accounts. Ask the owner to add your Gmail in Settings, or sign out and switch accounts.'
+        ? 'Your session could not be verified. Please reload and re-enter the room password, or sign out and switch accounts.'
         : 'Something unexpected interrupted this page.',
       isPermissionError: isPerm,
     };

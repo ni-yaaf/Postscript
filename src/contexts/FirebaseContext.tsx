@@ -235,6 +235,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
               'Anonymous sign-in is not enabled in Firebase Console yet. Enable it under Authentication → Sign-in method → Anonymous.'
             );
           }
+          if (code === 'auth/network-request-failed') {
+            throw new Error(
+              'Could not connect to sign-in. If you use Brave or an ad-blocker, turn off Shields for this site and try again.'
+            );
+          }
           throw err;
         }
       }
@@ -244,13 +249,27 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       const sessionRef = doc(db, 'sessions', activeUser.uid);
-      const existingSnap = await getDoc(sessionRef);
-      if (!existingSnap.exists()) {
-        await setDoc(sessionRef, {
-          uid: activeUser.uid,
-          passcode,
-          createdAt: serverTimestamp(),
-        });
+      try {
+        const existingSnap = await getDoc(sessionRef);
+        if (!existingSnap.exists()) {
+          await setDoc(sessionRef, {
+            uid: activeUser.uid,
+            passcode,
+            createdAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (
+          msg.includes('offline') ||
+          msg.includes('unavailable') ||
+          msg.includes('network')
+        ) {
+          throw new Error(
+            'Could not reach the letter database. If you use Brave or an ad-blocker, turn off Shields for this site and try again.'
+          );
+        }
+        throw err;
       }
       setAuthorizedAnonUid(activeUser.uid);
       setSessionChecking(false);

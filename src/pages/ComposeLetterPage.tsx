@@ -288,10 +288,16 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
       onToast('Draft saved privately.', 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
+      const isBlocked =
+        msg.includes('unavailable') ||
+        msg.includes('offline') ||
+        msg.includes('network');
       onToast(
-        msg && !msg.startsWith('{')
-          ? msg
-          : 'Could not save draft right now.',
+        isBlocked
+          ? 'Could not reach the cloud—if you use Brave or an ad-blocker, turn off Shields for this site and try again.'
+          : msg && !msg.startsWith('{')
+            ? msg
+            : 'Could not save draft right now.',
         'error'
       );
     } finally {
@@ -337,10 +343,16 @@ export const ComposeLetterPage: React.FC<ComposeLetterPageProps> = ({
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
+      const isBlocked =
+        msg.includes('unavailable') ||
+        msg.includes('offline') ||
+        msg.includes('network');
       onToast(
-        msg && !msg.startsWith('{')
-          ? msg
-          : 'Could not publish right now. Please try again.',
+        isBlocked
+          ? 'Could not reach the cloud—if you use Brave or an ad-blocker, turn off Shields for this site and try again.'
+          : msg && !msg.startsWith('{')
+            ? msg
+            : 'Could not publish right now. Please try again.',
         'error'
       );
     } finally {
